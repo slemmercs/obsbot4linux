@@ -1,11 +1,14 @@
 #include "CameraWorker.h"
 
+#include <QDateTime>
 #include <QMetaObject>
 #include <QTimer>
 
 #include <cmath>
 #include <string>
 
+#include "hal/ObsbotSdkBridge.h"
+#include "service/EventBus.h"
 #include <dev/devs.hpp>
 
 namespace {
@@ -64,6 +67,10 @@ const char *devModeName(Device::DevMode m) {
 CameraWorker::CameraWorker(QObject *parent) : QObject(parent) {}
 
 CameraWorker::~CameraWorker() = default;
+
+void CameraWorker::setCameraDevice(std::unique_ptr<Obsbot::ICameraDevice> dev) {
+    m_cameraDevice = std::move(dev);
+}
 
 void CameraWorker::init() {
     m_pollTimer = new QTimer(this);
@@ -155,6 +162,7 @@ void CameraWorker::pollTick() {
 
 void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
     m_dev = d;
+    m_cameraDevice = std::make_unique<Obsbot::ObsbotSdkBridge>(d);
     m_sn = QString::fromStdString(d->devSn());
 
     const QString product = productName(d->productType());
@@ -169,6 +177,9 @@ void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
     emit logLine("ok", QStringLiteral("connected: %1  (SN %2, fw %3, %4)")
                            .arg(product, m_sn, fw, mode));
     emit connectionResolved(true, product, m_sn, fw, mode, enumId);
+
+    Obsbot::EventBus::instance().connectionStateChanged(
+        Obsbot::ConnectionState::Connected, m_cameraDevice->identity());
 
     // Read real zoom + current image params once now (blocking getters, safe here).
     refreshZoom();
@@ -241,8 +252,28 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     // serialized with commands — never on the SDK callback thread.
     float z = 0.0f;
     const bool zok = (m_dev->cameraGetZoomAbsoluteR(z) == RM_RET_OK);
-    emit statusUpdate(runStateFromDev(runStatus), aiMode, aiSubMode, z, zok);
+    const int normRun = runStateFromDev(runStatus);
+    emit statusUpdate(normRun, aiMode, aiSubMode, z, zok);
     emit auxStatus(faceFocus != 0, hdr != 0, hdrSupport != 0, fps, sleepMicro, autoSleepSec);
+
+    Obsbot::DeviceTelemetry telem;
+    switch (normRun) {
+    case 1: telem.runState = Obsbot::RunStatus::Awake; break;
+    case 2: telem.runState = Obsbot::RunStatus::Asleep; break;
+    default: telem.runState = Obsbot::RunStatus::Unknown; break;
+    }
+    telem.rawAiMode = aiMode;
+    telem.rawAiSubMode = aiSubMode;
+    telem.zoomRatio = z;
+    telem.zoomValid = zok;
+    telem.faceAutofocus = (faceFocus != 0);
+    telem.hdrActive = (hdr != 0);
+    telem.hdrSupported = (hdrSupport != 0);
+    telem.streamFps = fps;
+    telem.micDuringSleep = sleepMicro;
+    telem.autoSleepSeconds = autoSleepSec;
+    telem.timestamp = std::chrono::steady_clock::now();
+    Obsbot::EventBus::instance().telemetryReceived(telem);
 }
 
 void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
@@ -253,8 +284,10 @@ void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
             emit logLine("warn", QStringLiteral("device unplugged (SN %1)").arg(m_sn));
             if (m_dev) m_dev->enableDevStatusCallback(false);
             m_dev.reset();
+            m_cameraDevice.reset();
             m_aiTracking = false;
             emit deviceLost(QStringLiteral("USB unplug"));
+            Obsbot::EventBus::instance().deviceLost(QStringLiteral("USB unplug"));
         }
     } else if (!m_dev) {
         emit logLine("net", QStringLiteral("device plugged in (SN %1) — reconnecting").arg(sn));
@@ -764,6 +797,7 @@ void CameraWorker::shutdown() {
         // sdkStatusTrampoline fires against state we are tearing down.
         m_dev->enableDevStatusCallback(false);
         m_dev.reset();
+        m_cameraDevice.reset();
     }
     // Stop the SDK's discovery task and drop the plug/unplug callback.
     Devices::get().close();

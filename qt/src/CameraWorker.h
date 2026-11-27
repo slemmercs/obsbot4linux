@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <memory>
+#include "hal/ICameraDevice.h"
 
 class Device;
 class QTimer;
@@ -22,6 +23,9 @@ class CameraWorker : public QObject {
 public:
     explicit CameraWorker(QObject *parent = nullptr);
     ~CameraWorker() override;
+
+    void setCameraDevice(std::unique_ptr<Obsbot::ICameraDevice> dev);
+    Obsbot::ICameraDevice *cameraDevice() const { return m_cameraDevice.get(); }
 
 public slots:
     void init();                       // one-time setup, runs on the worker thread
@@ -129,6 +133,7 @@ private:
     static void sdkStatusTrampoline(void *param, const void *data);
 
     std::shared_ptr<Device> m_dev;
+    std::unique_ptr<Obsbot::ICameraDevice> m_cameraDevice;
     QString m_sn;
     QTimer *m_pollTimer = nullptr;
     int m_pollElapsedMs = 0;
