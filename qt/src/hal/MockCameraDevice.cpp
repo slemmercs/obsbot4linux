@@ -1,0 +1,221 @@
+#include "MockCameraDevice.h"
+#include "../domain/DeviceProfileRegistry.h"
+
+namespace Obsbot {
+
+MockCameraDevice::MockCameraDevice(int rawEnumId, const QString &modelName) {
+    m_identity.rawEnumId = rawEnumId;
+    m_identity.modelName = modelName;
+    m_identity.serialNumber = QStringLiteral("MOCKSN12345678");
+    m_identity.firmwareVersion = QStringLiteral("1.0.0.0");
+    m_identity.connectionMode = QStringLiteral("UVC");
+    m_profile = DeviceProfileRegistry::getProfile(rawEnumId, modelName);
+}
+
+void MockCameraDevice::setFailNext(bool fail, int rc) {
+    m_failNext = fail;
+    m_failRc = rc;
+}
+
+void MockCameraDevice::simulateStatusPush(const DeviceTelemetry &telem) {
+    if (m_statusCb) m_statusCb(telem);
+}
+
+void MockCameraDevice::simulateDisconnect(const QString &reason) {
+    m_connected = false;
+    if (m_disconnectCb) m_disconnectCb(reason);
+}
+
+bool MockCameraDevice::open() {
+    if (m_failNext) {
+        m_failNext = false;
+        return false;
+    }
+    m_connected = true;
+    return true;
+}
+
+void MockCameraDevice::close() {
+    m_connected = false;
+}
+
+bool MockCameraDevice::isConnected() const {
+    return m_connected;
+}
+
+DeviceIdentity MockCameraDevice::identity() const {
+    return m_identity;
+}
+
+DeviceProfile MockCameraDevice::profile() const {
+    return m_profile;
+}
+
+void MockCameraDevice::setStatusCallback(StatusCallback cb) {
+    m_statusCb = std::move(cb);
+}
+
+void MockCameraDevice::setDisconnectCallback(DisconnectCallback cb) {
+    m_disconnectCb = std::move(cb);
+}
+
+int MockCameraDevice::wake() {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_runStatus = RunStatus::Awake;
+    return 0;
+}
+
+int MockCameraDevice::sleep() {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_runStatus = RunStatus::Asleep;
+    return 0;
+}
+
+int MockCameraDevice::getSleepState(RunStatus &status) {
+    status = m_runStatus;
+    return 0;
+}
+
+int MockCameraDevice::setAutoSleepTimer(int seconds) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_autoSleep = seconds;
+    return 0;
+}
+
+int MockCameraDevice::setMicDuringSleep(bool on) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_micDuringSleep = on;
+    return 0;
+}
+
+int MockCameraDevice::gimbalSpeedCtrl(double pitchSpeedDegPerSec, double yawSpeedDegPerSec) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_pitchSpeed = pitchSpeedDegPerSec;
+    m_yawSpeed = yawSpeedDegPerSec;
+    ++m_speedCallCount;
+    return 0;
+}
+
+int MockCameraDevice::gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDeg,
+                                    double rollSpeed, double pitchSpeed, double yawSpeed) {
+    Q_UNUSED(rollSpeed);
+    Q_UNUSED(pitchSpeed);
+    Q_UNUSED(yawSpeed);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_attitude.rollDeg = rollDeg;
+    m_attitude.pitchDeg = pitchDeg;
+    m_attitude.yawDeg = yawDeg;
+    return 0;
+}
+
+int MockCameraDevice::gimbalStop() {
+    m_pitchSpeed = 0.0;
+    m_yawSpeed = 0.0;
+    ++m_stopCallCount;
+    return 0;
+}
+
+int MockCameraDevice::gimbalReset() {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_attitude = {0.0, 0.0, 0.0};
+    m_pitchSpeed = 0.0;
+    m_yawSpeed = 0.0;
+    return 0;
+}
+
+int MockCameraDevice::getGimbalAttitude(GimbalAttitude &att) {
+    att = m_attitude;
+    return 0;
+}
+
+int MockCameraDevice::setZoom(double ratio) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_zoomRatio = ratio;
+    return 0;
+}
+
+int MockCameraDevice::getZoom(double &ratio) {
+    ratio = m_zoomRatio;
+    return 0;
+}
+
+int MockCameraDevice::setFov(int fovType) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_fov = fovType;
+    return 0;
+}
+
+int MockCameraDevice::setAiMode(AiTrackingMode mode, int subMode) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_aiMode = mode;
+    m_aiSubMode = subMode;
+    return 0;
+}
+
+int MockCameraDevice::getAiMode(int &mode, int &subMode) {
+    mode = static_cast<int>(m_aiMode);
+    subMode = m_aiSubMode;
+    return 0;
+}
+
+int MockCameraDevice::setFramingTarget(TrackingFramingTarget target) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_framing = target;
+    return 0;
+}
+
+int MockCameraDevice::setFaceFocus(bool on) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_faceFocus = on;
+    return 0;
+}
+
+int MockCameraDevice::setGestureControl(bool on) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_gesture = on;
+    return 0;
+}
+
+int MockCameraDevice::setImageParam(const QString &param, int value) {
+    Q_UNUSED(param);
+    Q_UNUSED(value);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    return 0;
+}
+
+int MockCameraDevice::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_wbMode = mode;
+    m_wbTempK = tempKelvin;
+    return 0;
+}
+
+int MockCameraDevice::setHdr(bool on) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_hdr = on;
+    return 0;
+}
+
+int MockCameraDevice::getHdr(bool &on) {
+    on = m_hdr;
+    return 0;
+}
+
+int MockCameraDevice::saveHardwarePreset(int index) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_hwPresets[index] = {m_attitude, m_zoomRatio};
+    return 0;
+}
+
+int MockCameraDevice::recallHardwarePreset(int index) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    if (m_hwPresets.contains(index)) {
+        const auto &p = m_hwPresets[index];
+        m_attitude = p.attitude;
+        m_zoomRatio = p.zoom;
+        return 0;
+    }
+    return -1;
+}
+
+} // namespace Obsbot

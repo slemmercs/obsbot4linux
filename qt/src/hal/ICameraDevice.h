@@ -1,0 +1,65 @@
+#pragma once
+
+#include "../domain/DeviceTypes.h"
+#include "../domain/DeviceProfile.h"
+#include <functional>
+#include <QString>
+
+namespace Obsbot {
+
+class ICameraDevice {
+public:
+    virtual ~ICameraDevice() = default;
+
+    using StatusCallback = std::function<void(const DeviceTelemetry &)>;
+    using DisconnectCallback = std::function<void(const QString &reason)>;
+
+    // Connection & Lifecycle
+    virtual bool open() = 0;
+    virtual void close() = 0;
+    virtual bool isConnected() const = 0;
+    virtual DeviceIdentity identity() const = 0;
+    virtual DeviceProfile profile() const = 0;
+
+    virtual void setStatusCallback(StatusCallback cb) = 0;
+    virtual void setDisconnectCallback(DisconnectCallback cb) = 0;
+
+    // Power & Sleep
+    virtual int wake() = 0;
+    virtual int sleep() = 0;
+    virtual int getSleepState(RunStatus &status) = 0;
+    virtual int setAutoSleepTimer(int seconds) = 0;
+    virtual int setMicDuringSleep(bool on) = 0;
+
+    // Gimbal / PTZ
+    virtual int gimbalSpeedCtrl(double pitchSpeedDegPerSec, double yawSpeedDegPerSec) = 0;
+    virtual int gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDeg,
+                              double rollSpeed = 0, double pitchSpeed = 0, double yawSpeed = 0) = 0;
+    virtual int gimbalStop() = 0;
+    virtual int gimbalReset() = 0;
+    virtual int getGimbalAttitude(GimbalAttitude &att) = 0;
+
+    // Optical / Zoom
+    virtual int setZoom(double ratio) = 0;
+    virtual int getZoom(double &ratio) = 0;
+    virtual int setFov(int fovType) = 0;
+
+    // AI & Tracking
+    virtual int setAiMode(AiTrackingMode mode, int subMode = 0) = 0;
+    virtual int getAiMode(int &mode, int &subMode) = 0;
+    virtual int setFramingTarget(TrackingFramingTarget target) = 0;
+    virtual int setFaceFocus(bool on) = 0;
+    virtual int setGestureControl(bool on) = 0;
+
+    // Image & Exposure
+    virtual int setImageParam(const QString &param, int value) = 0;
+    virtual int setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) = 0;
+    virtual int setHdr(bool on) = 0;
+    virtual int getHdr(bool &on) = 0;
+
+    // Presets
+    virtual int saveHardwarePreset(int index) = 0;
+    virtual int recallHardwarePreset(int index) = 0;
+};
+
+} // namespace Obsbot

@@ -1,0 +1,289 @@
+#include "ObsbotSdkBridge.h"
+#include "../domain/DeviceProfileRegistry.h"
+#include <dev/devs.hpp>
+
+namespace Obsbot {
+
+namespace {
+
+const char *productName(ObsbotProductType t) {
+    switch (t) {
+    case ObsbotProdTiny:      return "Tiny";
+    case ObsbotProdTiny4k:    return "Tiny4K";
+    case ObsbotProdTiny2:     return "Tiny2";
+    case ObsbotProdTiny2Lite: return "Tiny2Lite";
+    case ObsbotProdTinySE:    return "TinySE";
+    case ObsbotProdTiny3:     return "Tiny3";
+    case ObsbotProdTiny3Lite: return "Tiny3Lite";
+    case ObsbotProdMeet:      return "Meet";
+    case ObsbotProdMeet4k:    return "Meet4K";
+    case ObsbotProdTailAir:   return "TailAir";
+    default:                  return "Unknown";
+    }
+}
+
+const char *devModeName(Device::DevMode m) {
+    switch (m) {
+    case Device::DevModeUvc: return "UVC";
+    case Device::DevModeNet: return "Net";
+    case Device::DevModeMtp: return "MTP";
+    case Device::DevModeBle: return "BLE";
+    default:                 return "Unknown";
+    }
+}
+
+} // namespace
+
+ObsbotSdkBridge::ObsbotSdkBridge(std::shared_ptr<Device> dev) {
+    setDevice(std::move(dev));
+}
+
+ObsbotSdkBridge::~ObsbotSdkBridge() {
+    close();
+}
+
+void ObsbotSdkBridge::setDevice(std::shared_ptr<Device> dev) {
+    m_dev = std::move(dev);
+    updateIdentityAndProfile();
+}
+
+void ObsbotSdkBridge::updateIdentityAndProfile() {
+    if (!m_dev) {
+        m_identity = {};
+        m_profile = DeviceProfileRegistry::genericFallbackProfile();
+        return;
+    }
+
+    m_identity.serialNumber = QString::fromStdString(m_dev->devSn());
+    m_identity.firmwareVersion = QString::fromStdString(m_dev->devVersion());
+    m_identity.modelName = QString::fromLatin1(productName(m_dev->productType()));
+    m_identity.connectionMode = QString::fromLatin1(devModeName(m_dev->devMode()));
+    m_identity.rawEnumId = static_cast<int>(m_dev->productType());
+
+    m_profile = DeviceProfileRegistry::getProfile(m_identity.rawEnumId, m_identity.modelName);
+}
+
+bool ObsbotSdkBridge::open() {
+    return isConnected();
+}
+
+void ObsbotSdkBridge::close() {
+    if (m_dev) {
+        m_dev->enableDevStatusCallback(false);
+    }
+}
+
+bool ObsbotSdkBridge::isConnected() const {
+    return m_dev != nullptr;
+}
+
+DeviceIdentity ObsbotSdkBridge::identity() const {
+    return m_identity;
+}
+
+DeviceProfile ObsbotSdkBridge::profile() const {
+    return m_profile;
+}
+
+void ObsbotSdkBridge::setStatusCallback(StatusCallback cb) {
+    m_statusCb = std::move(cb);
+    if (m_dev && m_statusCb) {
+        m_dev->setDevStatusCallbackFunc(&ObsbotSdkBridge::sdkStatusTrampoline, this);
+        m_dev->enableDevStatusCallback(true);
+    }
+}
+
+void ObsbotSdkBridge::setDisconnectCallback(DisconnectCallback cb) {
+    m_disconnectCb = std::move(cb);
+}
+
+void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
+    if (!param || !data) return;
+    auto *self = static_cast<ObsbotSdkBridge *>(param);
+    const auto *st = static_cast<const Device::CameraStatus *>(data);
+
+    DeviceTelemetry telem;
+    switch (st->tiny.dev_status) {
+    case Device::DevStatusRun:   telem.runState = RunStatus::Awake; break;
+    case Device::DevStatusSleep: telem.runState = RunStatus::Asleep; break;
+    default:                     telem.runState = RunStatus::Unknown; break;
+    }
+
+    telem.rawAiMode = st->tiny.ai_mode;
+    telem.rawAiSubMode = st->tiny.ai_sub_mode;
+    telem.faceAutofocus = (st->tiny.face_auto_focus != 0);
+    telem.hdrActive = (st->tiny.hdr != 0);
+    telem.hdrSupported = (st->tiny.hdr_support != 0);
+    telem.streamFps = st->tiny.fps;
+    telem.micDuringSleep = st->tiny.sleep_micro;
+    telem.autoSleepSeconds = st->tiny.auto_sleep_time;
+    telem.timestamp = std::chrono::steady_clock::now();
+
+    self->m_lastStatus = telem.runState;
+    self->m_lastAiMode = telem.rawAiMode;
+    self->m_lastAiSubMode = telem.rawAiSubMode;
+
+    if (self->m_statusCb) {
+        self->m_statusCb(telem);
+    }
+}
+
+int ObsbotSdkBridge::wake() {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetDevRunStatusR(Device::DevStatusRun);
+}
+
+int ObsbotSdkBridge::sleep() {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetDevRunStatusR(Device::DevStatusSleep);
+}
+
+int ObsbotSdkBridge::getSleepState(RunStatus &status) {
+    if (!m_dev) return -1;
+    status = m_lastStatus;
+    return 0;
+}
+
+int ObsbotSdkBridge::setAutoSleepTimer(int seconds) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetSuspendTimeU(seconds);
+}
+
+int ObsbotSdkBridge::setMicDuringSleep(bool on) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetMicrophoneDuringSleepU(on ? 1 : 0);
+}
+
+int ObsbotSdkBridge::gimbalSpeedCtrl(double pitchSpeedDegPerSec, double yawSpeedDegPerSec) {
+    if (!m_dev) return -1;
+    return m_dev->gimbalSpeedCtrlR(0.0, pitchSpeedDegPerSec, yawSpeedDegPerSec);
+}
+
+int ObsbotSdkBridge::gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDeg,
+                                  double rollSpeed, double pitchSpeed, double yawSpeed) {
+    if (!m_dev) return -1;
+    return m_dev->gimbalSetSpeedPositionR(static_cast<float>(rollDeg),
+                                          static_cast<float>(pitchDeg),
+                                          static_cast<float>(yawDeg),
+                                          static_cast<float>(rollSpeed),
+                                          static_cast<float>(pitchSpeed),
+                                          static_cast<float>(yawSpeed));
+}
+
+int ObsbotSdkBridge::gimbalStop() {
+    if (!m_dev) return -1;
+    return m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
+}
+
+int ObsbotSdkBridge::gimbalReset() {
+    if (!m_dev) return -1;
+    return m_dev->gimbalRstPosR();
+}
+
+int ObsbotSdkBridge::getGimbalAttitude(GimbalAttitude &att) {
+    if (!m_dev) return -1;
+    float xyz[3] = {0, 0, 0};
+    const int rc = m_dev->gimbalGetAttitudeInfoR(xyz);
+    if (rc == RM_RET_OK) {
+        att.rollDeg = xyz[0];
+        att.pitchDeg = xyz[1];
+        att.yawDeg = xyz[2];
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setZoom(double ratio) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetZoomAbsoluteR(static_cast<float>(ratio));
+}
+
+int ObsbotSdkBridge::getZoom(double &ratio) {
+    if (!m_dev) return -1;
+    float z = 1.0f;
+    const int rc = m_dev->cameraGetZoomAbsoluteR(z);
+    if (rc == RM_RET_OK) {
+        ratio = z;
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setFov(int fovType) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetFovU(static_cast<Device::FovType>(fovType));
+}
+
+int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
+}
+
+int ObsbotSdkBridge::getAiMode(int &mode, int &subMode) {
+    if (!m_dev) return -1;
+    mode = m_lastAiMode;
+    subMode = m_lastAiSubMode;
+    return 0;
+}
+
+int ObsbotSdkBridge::setFramingTarget(TrackingFramingTarget target) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetAiModeU(Device::AiWorkModeHuman, static_cast<int>(target));
+}
+
+int ObsbotSdkBridge::setFaceFocus(bool on) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetFaceFocusR(on);
+}
+
+int ObsbotSdkBridge::setGestureControl(bool on) {
+    if (!m_dev) return -1;
+    return m_dev->aiSetGestureCtrlIndividualR(0x03, on);
+}
+
+int ObsbotSdkBridge::setImageParam(const QString &param, int value) {
+    if (!m_dev) return -1;
+    if (param == QLatin1String("brightness")) {
+        return m_dev->cameraSetImageBrightnessR(value);
+    } else if (param == QLatin1String("contrast")) {
+        return m_dev->cameraSetImageContrastR(value);
+    } else if (param == QLatin1String("saturation")) {
+        return m_dev->cameraSetImageSaturationR(value);
+    } else if (param == QLatin1String("sharpness")) {
+        return m_dev->cameraSetImageSharpR(value);
+    }
+    return -1;
+}
+
+int ObsbotSdkBridge::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
+    if (!m_dev) return -1;
+    const auto sdkMode = (mode == WhiteBalanceMode::Auto)
+                             ? Device::DevWhiteBalanceAuto
+                             : Device::DevWhiteBalanceManual;
+    return m_dev->cameraSetWhiteBalanceR(sdkMode, tempKelvin);
+}
+
+int ObsbotSdkBridge::setHdr(bool on) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetWdrR(on ? 1 : 0);
+}
+
+int ObsbotSdkBridge::getHdr(bool &on) {
+    if (!m_dev) return -1;
+    int wdr = 0;
+    const int rc = m_dev->cameraGetWdrR(wdr);
+    if (rc == RM_RET_OK) {
+        on = (wdr != 0);
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::saveHardwarePreset(int index) {
+    Q_UNUSED(index);
+    return 0;
+}
+
+int ObsbotSdkBridge::recallHardwarePreset(int index) {
+    Q_UNUSED(index);
+    return 0;
+}
+
+} // namespace Obsbot
