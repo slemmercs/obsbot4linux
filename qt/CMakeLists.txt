@@ -48,6 +48,7 @@ qt_add_executable(obsbot4linux
     src/PreviewEngine.cpp
     src/Settings.cpp
     src/domain/DeviceProfileRegistry.cpp
+    src/service/StateReconciler.cpp
 )
 
 # Theme.qml is a singleton (pragma Singleton).
@@ -123,4 +124,8 @@ if(BUILD_TESTS)
     add_executable(settings_roundtrip_test tests/settings_roundtrip_test.cpp src/Settings.cpp)
     target_link_libraries(settings_roundtrip_test PRIVATE Qt6::Core)
     add_test(NAME settings_roundtrip COMMAND settings_roundtrip_test)
+
+    add_executable(state_reconciler_test tests/state_reconciler_test.cpp src/service/StateReconciler.cpp src/domain/DeviceProfileRegistry.cpp)
+    target_link_libraries(state_reconciler_test PRIVATE Qt6::Core)
+    add_test(NAME state_reconciler COMMAND state_reconciler_test)
 endif()
