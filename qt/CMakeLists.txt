@@ -49,6 +49,9 @@ qt_add_executable(obsbot4linux
     src/Settings.cpp
     src/domain/DeviceProfileRegistry.cpp
     src/service/StateReconciler.cpp
+    src/service/EventBus.cpp
+    src/service/CapabilityService.cpp
+    src/service/PresetService.cpp
     src/hal/V4l2DeviceResolver.cpp
     src/hal/ObsbotSdkBridge.cpp
     src/hal/MockCameraDevice.cpp
@@ -135,4 +138,8 @@ if(BUILD_TESTS)
     add_executable(mock_camera_device_test tests/mock_camera_device_test.cpp src/hal/MockCameraDevice.cpp src/domain/DeviceProfileRegistry.cpp)
     target_link_libraries(mock_camera_device_test PRIVATE Qt6::Core)
     add_test(NAME mock_camera_device COMMAND mock_camera_device_test)
+
+    add_executable(preset_service_test tests/preset_service_test.cpp src/service/PresetService.cpp)
+    target_link_libraries(preset_service_test PRIVATE Qt6::Core)
+    add_test(NAME preset_service COMMAND preset_service_test)
 endif()
