@@ -1,0 +1,87 @@
+#pragma once
+
+#include <QString>
+#include <chrono>
+
+namespace Obsbot {
+
+enum class ConnectionState {
+    Disconnected = 0,
+    Discovering = 1,
+    Connected = 2
+};
+
+enum class RunStatus {
+    Unknown = 0,
+    Awake = 1,
+    Asleep = 2
+};
+
+enum class AiTrackingMode {
+    None = 0,
+    Human = 2,
+    PortraitTrack = 14
+};
+
+enum class TrackingFramingTarget {
+    FullBody = 0,
+    UpperBody = 1,
+    CloseUp = 2
+};
+
+enum class WhiteBalanceMode {
+    Auto = 0,
+    Manual = 1
+};
+
+struct DeviceIdentity {
+    QString modelName;
+    QString serialNumber;
+    QString firmwareVersion;
+    QString connectionMode; // "UVC", "Network"
+    int rawEnumId = -1;
+
+    QString storageKey() const {
+        if (modelName.isEmpty() && serialNumber.isEmpty()) return QStringLiteral("default");
+        return QStringLiteral("%1_%2").arg(modelName, serialNumber);
+    }
+};
+
+struct GimbalAttitude {
+    double pitchDeg = 0.0;
+    double yawDeg = 0.0;
+    double rollDeg = 0.0;
+};
+
+struct DeviceTelemetry {
+    RunStatus runState = RunStatus::Unknown;
+    int rawAiMode = 0;
+    int rawAiSubMode = 0;
+    double panDeg = 0.0;
+    double tiltDeg = 0.0;
+    double zoomRatio = 1.0;
+    bool zoomValid = false;
+    bool faceAutofocus = false;
+    bool hdrActive = false;
+    bool hdrSupported = false;
+    int streamFps = 0;
+    int micDuringSleep = -1;
+    int autoSleepSeconds = -1;
+    std::chrono::steady_clock::time_point timestamp{};
+};
+
+struct CommandResultEvent {
+    QString action;
+    bool success = false;
+    int returnCode = -1;
+    QString message;
+    qint64 timestampMs = 0;
+};
+
+struct LogEvent {
+    QString level; // "ok", "cmd", "sys", "warn", "err", "net"
+    QString message;
+    qint64 timestampMs = 0;
+};
+
+} // namespace Obsbot

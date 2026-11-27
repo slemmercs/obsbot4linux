@@ -47,6 +47,7 @@ qt_add_executable(obsbot4linux
     src/CameraWorker.cpp
     src/PreviewEngine.cpp
     src/Settings.cpp
+    src/domain/DeviceProfileRegistry.cpp
 )
 
 # Theme.qml is a singleton (pragma Singleton).
