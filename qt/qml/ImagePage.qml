@@ -186,21 +186,86 @@ RowLayout {
             }
         }
 
-        // still-gated controls (Exposure)
-        Rectangle {
+        // Exposure & Shutter controls (Verified on Tiny 3 Lite)
+        GlassPanel {
             Layout.fillWidth: true
-            radius: Theme.rControl
-            color: Qt.rgba(Theme.degraded.r, Theme.degraded.g, Theme.degraded.b, 0.10)
-            border.width: 1
-            border.color: Qt.rgba(Theme.degraded.r, Theme.degraded.g, Theme.degraded.b, 0.4)
-            implicitHeight: banner.implicitHeight + 20
-            Text {
-                id: banner
-                anchors.fill: parent; anchors.margins: 10
-                text: "Exposure control is disabled — " + cam.capUnverifiedReason
-                color: Theme.degraded
-                font.family: Theme.mono; font.pixelSize: 12
-                wrapMode: Text.WordWrap
+            implicitHeight: expCol.implicitHeight + 28
+            ColumnLayout {
+                id: expCol
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: Theme.s3
+
+                SectionLabel { text: "Exposure" }
+
+                RowLayout {
+                    spacing: 10
+                    Text { text: "Mode"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
+                    Segmented {
+                        Layout.fillWidth: true
+                        enabled: cam.connected && cam.capExposure
+                        options: ["Auto", "Manual"]
+                        currentIndex: cam.imageTuningVM.autoExposure ? 0 : 1
+                        onActivated: (i) => cam.imageTuningVM.autoExposure = (i === 0)
+                    }
+                }
+
+                RowLayout {
+                    id: expRow
+                    spacing: 10
+                    enabled: cam.connected && cam.capExposure && !cam.imageTuningVM.autoExposure
+                    opacity: enabled ? 1 : 0.4
+                    Text { text: "Shutter"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
+                    Slider {
+                        id: expSl
+                        Layout.fillWidth: true
+                        enabled: expRow.enabled
+                        from: cam.imageTuningVM.exposureMin
+                        to: cam.imageTuningVM.exposureMax
+                        stepSize: 1
+                        value: cam.imageTuningVM.exposureValue
+                        onPressedChanged: if (!pressed) cam.imageTuningVM.exposureValue = Math.round(value)
+
+                        background: Rectangle {
+                            x: expSl.leftPadding
+                            y: expSl.topPadding + expSl.availableHeight / 2 - height / 2
+                            width: expSl.availableWidth; height: 5; radius: 2.5
+                            color: Qt.rgba(1, 1, 1, 0.12)
+                            Rectangle {
+                                width: expSl.position * parent.width; height: parent.height; radius: 2.5
+                                color: Theme.accent
+                            }
+                        }
+                        handle: Rectangle {
+                            x: expSl.leftPadding + expSl.position * (expSl.availableWidth - width)
+                            y: expSl.topPadding + expSl.availableHeight / 2 - height / 2
+                            width: 18; height: 18; radius: 9
+                            color: expSl.pressed ? Theme.accentDeep : Theme.accentSoft
+                            border.width: 1; border.color: Theme.accentDeep
+                        }
+                    }
+                    Rectangle {
+                        Layout.preferredWidth: 40; Layout.preferredHeight: 24
+                        radius: Theme.rControl
+                        color: expSl.pressed ? Theme.accentTint : Qt.rgba(1, 1, 1, 0.04)
+                        border.width: 1; border.color: expSl.pressed ? Theme.accentRing : Theme.border
+                        Text {
+                            anchors.centerIn: parent
+                            text: Math.round(expSl.value)
+                            color: expSl.pressed ? Theme.accentSoft : Theme.fg
+                            font.family: Theme.mono; font.pixelSize: 13
+                        }
+                    }
+                }
+
+                ToggleChip {
+                    Layout.fillWidth: true
+                    text: "Face AE (Auto Exposure)"
+                    tone: Theme.live
+                    enabled: cam.connected && cam.imageTuningVM.supportsFaceAe
+                    checked: cam.imageTuningVM.faceAe
+                    onToggled: (c) => cam.imageTuningVM.faceAe = c
+                }
             }
         }
     }

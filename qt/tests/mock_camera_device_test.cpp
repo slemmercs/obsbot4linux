@@ -25,6 +25,10 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.profile().supportsGimbal == true);
     CHECK(tiny3Lite.profile().supportsPanTilt == true);
     CHECK(tiny3Lite.profile().supportsZoom == true);
+    CHECK(tiny3Lite.profile().supportsVoiceControl == true);
+    CHECK(tiny3Lite.profile().supportsExposure == true);
+    CHECK(tiny3Lite.profile().supportsFaceAe == true);
+    CHECK(tiny3Lite.profile().supportsTrackSpeed == true);
 
     // 2. Meet Series Mock initialization & fixed-mount validation
     MockCameraDevice meetCam(5, QStringLiteral("Meet"));
@@ -49,6 +53,18 @@ int main(int argc, char **argv) {
     double zoom = 0.0;
     CHECK(tiny3Lite.getZoom(zoom) == 0);
     CHECK(zoom == 1.75);
+
+    // 3b. AI, Voice & Exposure verification
+    CHECK(tiny3Lite.setTrackSpeed(1) == 0);
+    CHECK(tiny3Lite.setVoiceControlState(0, 1) == 0);
+    CHECK(tiny3Lite.setVoiceControlLanguage(1) == 0);
+    CHECK(tiny3Lite.setExposureMode(2) == 0);
+    CHECK(tiny3Lite.setExposureAbsolute(33, true) == 0);
+    int shutter = 0; bool autoExp = false;
+    CHECK(tiny3Lite.getExposureAbsolute(shutter, autoExp) == 0);
+    CHECK(shutter == 33);
+    CHECK(autoExp == true);
+    CHECK(tiny3Lite.setFaceAe(true) == 0);
 
     // 4. Failure injection & error propagation
     tiny3Lite.setFailNext(true, -99);

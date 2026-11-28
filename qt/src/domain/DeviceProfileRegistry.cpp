@@ -15,13 +15,16 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
 
     p.supportsAiTracking = true;
     p.supportsFramingTargets = true;
+    p.supportsTrackSpeed = true;
     p.supportsFaceAutofocus = true;
     p.supportsGestureControl = true;
-    p.supportsVoiceControl = false;
+    p.supportsVoiceControl = true;
 
     p.supportsImageTuning = true;
     p.supportsWhiteBalance = true;
     p.supportsManualWbTemp = true;
+    p.supportsExposure = true;
+    p.supportsFaceAe = true;
     p.supportsExposureCompensation = false;
     p.supportsHdr = false;
 
@@ -33,6 +36,7 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
     p.tiltRangeDeg = {-60.0, 32.0, 1.0, 0.0};
     p.zoomRange = {1.0, 2.0, 0.1, 1.0};
     p.wbTempRange = {2800.0, 7500.0, 50.0, 5000.0};
+    p.exposureRange = {10.0, 42.0, 1.0, 33.0};
     p.maxHardwarePresets = 3;
     return p;
 }

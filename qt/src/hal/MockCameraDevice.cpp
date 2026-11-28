@@ -164,6 +164,12 @@ int MockCameraDevice::setFramingTarget(TrackingFramingTarget target) {
     return 0;
 }
 
+int MockCameraDevice::setTrackSpeed(int speedType) {
+    Q_UNUSED(speedType);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    return 0;
+}
+
 int MockCameraDevice::setFaceFocus(bool on) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_faceFocus = on;
@@ -173,6 +179,19 @@ int MockCameraDevice::setFaceFocus(bool on) {
 int MockCameraDevice::setGestureControl(bool on) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_gesture = on;
+    return 0;
+}
+
+int MockCameraDevice::setVoiceControlState(int cmd, int state) {
+    Q_UNUSED(cmd);
+    Q_UNUSED(state);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    return 0;
+}
+
+int MockCameraDevice::setVoiceControlLanguage(int lang) {
+    Q_UNUSED(lang);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
     return 0;
 }
 
@@ -187,6 +206,31 @@ int MockCameraDevice::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_wbMode = mode;
     m_wbTempK = tempKelvin;
+    return 0;
+}
+
+int MockCameraDevice::setExposureMode(int mode) {
+    Q_UNUSED(mode);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    return 0;
+}
+
+int MockCameraDevice::setExposureAbsolute(int shutterTime, bool autoEnabled) {
+    Q_UNUSED(shutterTime);
+    Q_UNUSED(autoEnabled);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    return 0;
+}
+
+int MockCameraDevice::getExposureAbsolute(int &shutterTime, bool &autoEnabled) {
+    shutterTime = 33;
+    autoEnabled = true;
+    return 0;
+}
+
+int MockCameraDevice::setFaceAe(bool enabled) {
+    Q_UNUSED(enabled);
+    if (m_failNext) { m_failNext = false; return m_failRc; }
     return 0;
 }
 

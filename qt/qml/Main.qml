@@ -30,7 +30,7 @@ ApplicationWindow {
     // immediately rather than relying solely on the drag-release/deadman paths.
     onActiveChanged: if (!active) cam.gimbalStop()
 
-    readonly property var pageTitles: ["Live Control", "Image & Exposure", "AI Tracking", "Presets", "Settings", "Activity Log"]
+    readonly property var pageTitles: ["Live Control", "Image & Exposure", "AI & Voice Control", "Presets", "Settings", "Activity Log"]
 
     ListModel { id: logModel }
 

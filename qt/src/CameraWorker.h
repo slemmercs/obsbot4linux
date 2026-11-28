@@ -59,6 +59,12 @@ public slots:
     void cmdSetMicSleep(bool on);
     void cmdSetImage(const QString &param, int value); // brightness/contrast/saturation/sharpness (0–100)
     void cmdSetWhiteBalance(int mode, int tempK);      // mode: 0=Auto, 1=Manual (tempK: 2800–7500)
+    void cmdSetExposureMode(int mode);                 // 1=Manual, 2=Auto
+    void cmdSetExposureAbsolute(int shutterTime, bool autoEnabled);
+    void cmdSetFaceAe(bool enabled);
+    void cmdSetTrackSpeed(int speedType);              // 0=Slow, 1=Standard, 2=Fast
+    void cmdSetVoiceControlState(int cmd, int state);
+    void cmdSetVoiceControlLanguage(int lang);         // 0=Chinese, 1=English
     void cmdReadImageParams();                         // read current image params on connect
     void cmdPresetCapture(int idx);
     void cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, double speed);
@@ -108,6 +114,9 @@ signals:
     void zoomUpdate(double zoom, bool valid);
     void imageParams(int brightness, int contrast, int saturation, int sharpness);
     void whiteBalanceParams(int mode, int tempK);
+    void exposureStatus(int mode, int shutterTime, bool autoEnabled, bool faceAe);
+    void voiceControlStatus(int mask, int lang);
+    void trackSpeedStatus(int speedType);
     void commandResult(const QString &action, bool ok, int rc, const QString &message);
     void presetCaptured(int idx, double pitch, double yaw, double zoom, int fov);
 
@@ -127,7 +136,7 @@ private:
     // The command itself just made traffic, so this pulse costs nothing extra
     // with respect to recognizer suppression.
     void statusPulse();
-    void onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec);
+    void onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl = 0, int voiceLang = 1, int trackerSpeed = 1);
     void onDevChanged(const QString &sn, bool plugged);
 
     static void sdkStatusTrampoline(void *param, const void *data);

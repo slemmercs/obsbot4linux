@@ -20,6 +20,9 @@ ImageTuningViewModel::ImageTuningViewModel(CameraWorker *worker,
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &ImageTuningViewModel::capabilitiesChanged);
     }
+    if (m_worker) {
+        connect(m_worker, &CameraWorker::exposureStatus, this, &ImageTuningViewModel::onExposureStatus);
+    }
 }
 
 bool ImageTuningViewModel::supportsImageTuning() const {
@@ -30,8 +33,28 @@ bool ImageTuningViewModel::supportsWhiteBalance() const {
     return m_caps ? m_caps->isSupported(ControlKey::WhiteBalanceMode) : true;
 }
 
+bool ImageTuningViewModel::supportsExposure() const {
+    return m_caps ? m_caps->isSupported(ControlKey::ExposureAbsolute) : false;
+}
+
+bool ImageTuningViewModel::supportsFaceAe() const {
+    return m_caps ? m_caps->isSupported(ControlKey::FaceAutoExposure) : false;
+}
+
 bool ImageTuningViewModel::supportsHdr() const {
     return m_caps ? m_caps->isSupported(ControlKey::HdrMode) : false;
+}
+
+void ImageTuningViewModel::onExposureStatus(int mode, int shutterTime, bool autoEnabled, bool faceAe) {
+    Q_UNUSED(mode);
+    Q_UNUSED(faceAe);
+    bool changed = false;
+    if (m_autoExposure != autoEnabled || m_exposureValue != shutterTime) {
+        m_autoExposure = autoEnabled;
+        m_exposureValue = shutterTime;
+        changed = true;
+    }
+    if (changed) emit exposureChanged();
 }
 
 void ImageTuningViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
@@ -90,6 +113,36 @@ void ImageTuningViewModel::setHdr(bool on) {
 
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdSetHdr", Qt::QueuedConnection,
+                                  Q_ARG(bool, on));
+    }
+}
+
+void ImageTuningViewModel::setAutoExposure(bool a) {
+    setExposure(a, m_exposureValue);
+}
+
+void ImageTuningViewModel::setExposureValue(int val) {
+    setExposure(m_autoExposure, val);
+}
+
+void ImageTuningViewModel::setExposure(bool autoEnabled, int shutterTime) {
+    m_autoExposure = autoEnabled;
+    m_exposureValue = shutterTime;
+    emit exposureChanged();
+
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetExposureAbsolute", Qt::QueuedConnection,
+                                  Q_ARG(int, shutterTime),
+                                  Q_ARG(bool, autoEnabled));
+    }
+}
+
+void ImageTuningViewModel::setFaceAe(bool on) {
+    m_faceAe = on;
+    emit faceAeChanged();
+
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetFaceAe", Qt::QueuedConnection,
                                   Q_ARG(bool, on));
     }
 }

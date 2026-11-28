@@ -152,6 +152,9 @@ bool CameraController::capImage() const {
 bool CameraController::capWb() const {
     return m_caps ? m_caps->isSupported(Obsbot::ControlKey::WhiteBalanceMode) : true;
 }
+bool CameraController::capExposure() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::ExposureAbsolute) : true;
+}
 bool CameraController::capGesture() const {
     return m_caps ? m_caps->isSupported(Obsbot::ControlKey::GestureControl) : true;
 }

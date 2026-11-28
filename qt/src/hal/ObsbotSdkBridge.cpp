@@ -117,6 +117,10 @@ void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     telem.streamFps = st->tiny.fps;
     telem.micDuringSleep = st->tiny.sleep_micro;
     telem.autoSleepSeconds = st->tiny.auto_sleep_time;
+    telem.voiceCtrlMask = st->tiny.voice_ctrl;
+    telem.voiceCtrlLang = st->tiny.voice_ctrl_language;
+    telem.aiTrackerSpeed = st->tiny.ai_tracker_speed;
+    telem.faceAe = false; // Updated when polled or set
     telem.timestamp = std::chrono::steady_clock::now();
 
     self->m_lastStatus = telem.runState;
@@ -234,9 +238,24 @@ int ObsbotSdkBridge::setFaceFocus(bool on) {
     return m_dev->cameraSetFaceFocusR(on);
 }
 
+int ObsbotSdkBridge::setTrackSpeed(int speedType) {
+    if (!m_dev) return -1;
+    return m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+}
+
 int ObsbotSdkBridge::setGestureControl(bool on) {
     if (!m_dev) return -1;
     return m_dev->aiSetGestureCtrlIndividualR(0x03, on);
+}
+
+int ObsbotSdkBridge::setVoiceControlState(int cmd, int state) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state);
+}
+
+int ObsbotSdkBridge::setVoiceControlLanguage(int lang) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlLanguage, lang);
 }
 
 int ObsbotSdkBridge::setImageParam(const QString &param, int value) {
@@ -259,6 +278,31 @@ int ObsbotSdkBridge::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
                              ? Device::DevWhiteBalanceAuto
                              : Device::DevWhiteBalanceManual;
     return m_dev->cameraSetWhiteBalanceR(sdkMode, tempKelvin);
+}
+
+int ObsbotSdkBridge::setExposureMode(int mode) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetExposureModeR(mode);
+}
+
+int ObsbotSdkBridge::setExposureAbsolute(int shutterTime, bool autoEnabled) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetExposureAbsolute(shutterTime, autoEnabled);
+}
+
+int ObsbotSdkBridge::getExposureAbsolute(int &shutterTime, bool &autoEnabled) {
+    if (!m_dev) return -1;
+    int32_t st = 0;
+    const int rc = m_dev->cameraGetExposureAbsolute(st, autoEnabled);
+    if (rc == RM_RET_OK) {
+        shutterTime = st;
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setFaceAe(bool enabled) {
+    if (!m_dev) return -1;
+    return m_dev->cameraSetFaceAER(enabled ? 1 : 0);
 }
 
 int ObsbotSdkBridge::setHdr(bool on) {

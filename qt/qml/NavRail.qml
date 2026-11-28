@@ -15,7 +15,7 @@ Rectangle {
 
     color: Qt.rgba(1, 1, 1, 0.02)
 
-    readonly property var labels: ["Control", "Image", "Track", "Presets", "Settings", "Log"]
+    readonly property var labels: ["Control", "Image", "AI", "Presets", "Settings", "Log"]
     readonly property var glyphs: ["▦", "◐", "⊕", "▤", "⚙", "⌗"]
 
     Rectangle {   // right hairline

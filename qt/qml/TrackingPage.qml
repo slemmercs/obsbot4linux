@@ -25,11 +25,18 @@ RowLayout {
     id: root
     spacing: Theme.s4
 
-    ColumnLayout {
+    ScrollView {
         Layout.fillWidth: true
-        Layout.maximumWidth: 560
+        Layout.maximumWidth: 580
+        Layout.fillHeight: true
         Layout.alignment: Qt.AlignTop
-        spacing: Theme.s3
+        contentWidth: availableWidth
+        clip: true
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        ColumnLayout {
+            width: parent.width
+            spacing: Theme.s3
 
         GlassPanel {
             Layout.fillWidth: true
@@ -87,9 +94,20 @@ RowLayout {
                         onActivated: (i) => cam.trackingFraming = i
                     }
                 }
-                // Face autofocus — independent of tracking, and subtle. Kept
-                // separate + honestly labeled so it isn't mistaken for a tracking
-                // control that "does nothing".
+
+                // Motion speed (Verified on Tiny 3 Lite)
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    SectionLabel { text: "Motion speed"; Layout.preferredWidth: 110 }
+                    Segmented {
+                        Layout.fillWidth: true
+                        enabled: cam.connected && cam.trackingVM.supportsTrackSpeed
+                        options: ["Slow", "Std", "Fast"]
+                        currentIndex: cam.trackingVM.trackSpeed
+                        onActivated: (i) => cam.trackingVM.trackSpeed = i
+                    }
+                }
+
                 ToggleChip {
                     Layout.fillWidth: true
                     text: "Face autofocus"; tone: Theme.live
@@ -97,79 +115,162 @@ RowLayout {
                     checked: cam.faceFocus
                     onToggled: (c) => cam.setFaceFocus(c)
                 }
+
+                KeyValue { key: "tracking mode"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
+            }
+        }
+
+        // Gesture Control
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: gestureCol.implicitHeight + 28
+            ColumnLayout {
+                id: gestureCol
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: Theme.s3
+
+                SectionLabel { text: "Gesture Control" }
+
+                ToggleChip {
+                    Layout.fillWidth: true
+                    text: "Gesture control"; tone: Theme.live
+                    enabled: cam.connected && cam.capGesture
+                    checked: cam.gesture
+                    onToggled: (c) => cam.setGesture(c)
+                }
+
                 Text {
-                    text: "AI Track follows a person and frames them according to the selected target (Full body, Upper body, or Close-up / Head). "
-                        + "Face autofocus biases optical lens focus toward faces — it operates independently of tracking and does NOT move the gimbal. "
-                        + "Gesture control: open palm beside your face starts/stops tracking; the L-shape gesture zooms."
+                    text: "Open palm beside your face starts/stops tracking; L-shape zooms in/out. Recognized on-device."
                     color: Theme.dimmer
                     font.family: Theme.sans
-                    font.pixelSize: 13
+                    font.pixelSize: 12
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
-                // Experimental, OPT-IN: while gesture is on, slow the status
-                // refresh to one per ~15 s (frequent polling suppresses the
-                // camera's gesture recognizer). Off = normal behavior, so both
-                // ways can be A/B tested across firmware updates.
+
                 ToggleChip {
                     Layout.fillWidth: true
-                    text: "Low-traffic mode while gestures on (experimental)"
+                    text: "Low-traffic mode while gestures on (recommended)"
                     tone: Theme.degraded
                     enabled: cam.connected
                     checked: cam.gestureLowTraffic
                     onToggled: (c) => cam.gestureLowTraffic = c
                 }
-                // Diagnostic: pauses ALL periodic SDK traffic for 60 s so we can
-                // tell whether our status polling or the mere app session is what
-                // suppresses the camera's gesture recognizer.
+
                 ActionButton {
                     text: "Gesture test: pause app traffic 60 s"
                     variant: "secondary"
                     enabled: cam.connected
                     onClicked: cam.gestureQuietTest()
                 }
-                KeyValue { key: "tracking mode"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
             }
         }
 
-        Rectangle {
-            Layout.fillWidth: true
-            radius: Theme.rControl
-            color: Qt.rgba(Theme.degraded.r, Theme.degraded.g, Theme.degraded.b, 0.10)
-            border.width: 1
-            border.color: Qt.rgba(Theme.degraded.r, Theme.degraded.g, Theme.degraded.b, 0.4)
-            implicitHeight: tbanner.implicitHeight + 20
-            Text {
-                id: tbanner
-                anchors.fill: parent; anchors.margins: 10
-                text: "Sensitivity / motion speed / tracking zone are disabled — " + cam.capUnverifiedReason
-                color: Theme.degraded
-                font.family: Theme.mono; font.pixelSize: 12
-                wrapMode: Text.WordWrap
-            }
-        }
-
+        // Panel 3: Voice Control (Hardware-verified on Tiny 3 Lite)
         GlassPanel {
             Layout.fillWidth: true
-            implicitHeight: advCol.implicitHeight + 28
+            implicitHeight: voiceCol.implicitHeight + 28
             ColumnLayout {
-                id: advCol
+                id: voiceCol
                 anchors.fill: parent
                 anchors.margins: 14
                 spacing: Theme.s3
-                enabled: cam.capTrackingAdvanced   // false
-                SectionLabel { text: "Motion speed" }
-                Segmented { options: ["Slow", "Std", "Fast"]; currentIndex: 1; enabled: false }
-                SectionLabel { text: "Tracking zone" }
-                Segmented { options: ["Auto", "Center", "Left", "Right"]; currentIndex: 0; enabled: false }
+
                 RowLayout {
-                    spacing: 10
-                    Text { text: "Sensitivity"; color: Theme.dim; font.family: Theme.mono; font.pixelSize: 12; Layout.preferredWidth: 96 }
-                    Slider { Layout.fillWidth: true; from: 0; to: 100; value: 50; enabled: false }
+                    Layout.fillWidth: true
+                    SectionLabel { text: "Voice Control" }
+                    Item { Layout.fillWidth: true }
+                    Segmented {
+                        Layout.preferredWidth: 140
+                        enabled: cam.connected && cam.trackingVM.supportsVoiceControl
+                        options: ["中文", "English"]
+                        currentIndex: cam.trackingVM.voiceLanguage
+                        onActivated: (i) => cam.trackingVM.voiceLanguage = i
+                    }
+                }
+
+                ToggleChip {
+                    Layout.fillWidth: true
+                    text: "Voice Control Master Switch"
+                    tone: Theme.live
+                    enabled: cam.connected && cam.trackingVM.supportsVoiceControl
+                    checked: cam.trackingVM.voiceControlMaster
+                    onToggled: (c) => cam.trackingVM.voiceControlMaster = c
+                }
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    enabled: cam.connected && cam.trackingVM.supportsVoiceControl && cam.trackingVM.voiceControlMaster
+                    opacity: enabled ? 1.0 : 0.4
+
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Hi Tiny\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceHiTiny
+                        onToggled: (c) => cam.trackingVM.setVoiceHiTiny(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Sleep Tiny\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceSleepTiny
+                        onToggled: (c) => cam.trackingVM.setVoiceSleepTiny(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Track Me\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceTrack
+                        onToggled: (c) => cam.trackingVM.setVoiceTrack(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Unlock Me\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceUnlock
+                        onToggled: (c) => cam.trackingVM.setVoiceUnlock(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Zoom In\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceZoomIn
+                        onToggled: (c) => cam.trackingVM.setVoiceZoomIn(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "\"Zoom Out\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voiceZoomOut
+                        onToggled: (c) => cam.trackingVM.setVoiceZoomOut(c)
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        Layout.columnSpan: 2
+                        text: "\"Preset Position\""
+                        tone: Theme.accent
+                        checked: cam.trackingVM.voicePreset
+                        onToggled: (c) => cam.trackingVM.setVoicePreset(c)
+                    }
+                }
+
+                Text {
+                    text: "Voice commands are recognized offline on-device DSP without audio recording or network transmission."
+                    color: Theme.dimmer
+                    font.family: Theme.sans
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
             }
         }
     }
+}
 
     GlassPanel {
         Layout.preferredWidth: 460

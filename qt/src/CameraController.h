@@ -116,6 +116,7 @@ class CameraController : public QObject {
     Q_PROPERTY(bool capFov READ capFov CONSTANT)
     Q_PROPERTY(bool capImage READ capImage CONSTANT)      // brightness/contrast/sat/sharp (0–100)
     Q_PROPERTY(bool capWb READ capWb CONSTANT)
+    Q_PROPERTY(bool capExposure READ capExposure CONSTANT)
     Q_PROPERTY(bool capGesture READ capGesture CONSTANT)
     Q_PROPERTY(bool capHdr READ capHdr NOTIFY imageChanged)   // dynamic: device reports hdr_support
     Q_PROPERTY(bool capTrackingAdvanced READ capTrackingAdvanced CONSTANT)
@@ -176,6 +177,7 @@ public:
     bool capFov() const;
     bool capImage() const;
     bool capWb() const;
+    bool capExposure() const;
     bool capGesture() const;
     bool capHdr() const;
     bool capTrackingAdvanced() const { return false; }   // framing/sensitivity/zone unverified

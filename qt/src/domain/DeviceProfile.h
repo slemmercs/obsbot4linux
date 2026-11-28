@@ -33,6 +33,8 @@ enum class ControlKey {
     WhiteBalanceMode,
     WhiteBalanceTemp,
     ExposureMode,
+    ExposureAbsolute,
+    FaceAutoExposure,
     ExposureCompensation,
     HdrMode,
     AutoSleepTimer,
@@ -65,6 +67,7 @@ struct DeviceProfile {
     // AI capabilities
     bool supportsAiTracking = false;
     bool supportsFramingTargets = false;
+    bool supportsTrackSpeed = false;
     bool supportsFaceAutofocus = false;
     bool supportsGestureControl = false;
     bool supportsVoiceControl = false;
@@ -73,6 +76,8 @@ struct DeviceProfile {
     bool supportsImageTuning = true;
     bool supportsWhiteBalance = true;
     bool supportsManualWbTemp = true;
+    bool supportsExposure = false;
+    bool supportsFaceAe = false;
     bool supportsExposureCompensation = false;
     bool supportsHdr = false;
 
@@ -86,6 +91,7 @@ struct DeviceProfile {
     NumericRange tiltRangeDeg{-60.0, 32.0, 1.0, 0.0};
     NumericRange zoomRange{1.0, 2.0, 0.1, 1.0};
     NumericRange wbTempRange{2800.0, 7500.0, 50.0, 5000.0};
+    NumericRange exposureRange{10.0, 42.0, 1.0, 33.0};
     int maxHardwarePresets = 3;
 };
 

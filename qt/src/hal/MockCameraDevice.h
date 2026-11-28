@@ -47,11 +47,19 @@ public:
     int setAiMode(AiTrackingMode mode, int subMode = 0) override;
     int getAiMode(int &mode, int &subMode) override;
     int setFramingTarget(TrackingFramingTarget target) override;
+    int setTrackSpeed(int speedType) override;
     int setFaceFocus(bool on) override;
     int setGestureControl(bool on) override;
 
+    int setVoiceControlState(int cmd, int state) override;
+    int setVoiceControlLanguage(int lang) override;
+
     int setImageParam(const QString &param, int value) override;
     int setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) override;
+    int setExposureMode(int mode) override;
+    int setExposureAbsolute(int shutterTime, bool autoEnabled) override;
+    int getExposureAbsolute(int &shutterTime, bool &autoEnabled) override;
+    int setFaceAe(bool enabled) override;
     int setHdr(bool on) override;
     int getHdr(bool &on) override;
 

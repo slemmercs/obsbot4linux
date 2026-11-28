@@ -202,15 +202,18 @@ void CameraWorker::sdkStatusTrampoline(void *param, const void *data) {
     const int fps = st->tiny.fps;                // current video stream fps
     const int sleepMicro = st->tiny.sleep_micro; // mic during sleep 0/1 (readback for cmdSetMicSleep)
     const int autoSleep = st->tiny.auto_sleep_time; // seconds, 0=never (readback for cmdSetAutoSleep)
+    const int voiceCtrl = st->tiny.voice_ctrl;
+    const int voiceLang = st->tiny.voice_ctrl_language;
+    const int trackerSpeed = st->tiny.ai_tracker_speed;
     // Do NOT touch SDK/Qt state here — just marshal onto the worker thread.
     QMetaObject::invokeMethod(
-        self, [self, run, ai, aiSub, face, hdr, hdrSup, fps, sleepMicro, autoSleep]() {
-            self->onSdkStatus(run, ai, aiSub, face, hdr, hdrSup, fps, sleepMicro, autoSleep);
+        self, [self, run, ai, aiSub, face, hdr, hdrSup, fps, sleepMicro, autoSleep, voiceCtrl, voiceLang, trackerSpeed]() {
+            self->onSdkStatus(run, ai, aiSub, face, hdr, hdrSup, fps, sleepMicro, autoSleep, voiceCtrl, voiceLang, trackerSpeed);
         },
         Qt::QueuedConnection);
 }
 
-void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec) {
+void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl, int voiceLang, int trackerSpeed) {
     if (m_shuttingDown || !m_dev) return;
     // Gesture-friendly cadence: this push is the duty cycle's one shot — close
     // the window again so the control channel goes quiet for the recognizer.
@@ -255,6 +258,8 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     const int normRun = runStateFromDev(runStatus);
     emit statusUpdate(normRun, aiMode, aiSubMode, z, zok);
     emit auxStatus(faceFocus != 0, hdr != 0, hdrSupport != 0, fps, sleepMicro, autoSleepSec);
+    emit voiceControlStatus(voiceCtrl, voiceLang);
+    emit trackSpeedStatus(trackerSpeed);
 
     Obsbot::DeviceTelemetry telem;
     switch (normRun) {
@@ -272,6 +277,9 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     telem.streamFps = fps;
     telem.micDuringSleep = sleepMicro;
     telem.autoSleepSeconds = autoSleepSec;
+    telem.voiceCtrlMask = static_cast<uint8_t>(voiceCtrl);
+    telem.voiceCtrlLang = static_cast<uint8_t>(voiceLang);
+    telem.aiTrackerSpeed = static_cast<uint8_t>(trackerSpeed);
     telem.timestamp = std::chrono::steady_clock::now();
     Obsbot::EventBus::instance().telemetryReceived(telem);
 }
@@ -639,6 +647,66 @@ void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
     }
 }
 
+void CameraWorker::cmdSetExposureMode(int mode) {
+    const QString a = QStringLiteral("exposure mode");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->cameraSetExposureModeR(mode);
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure mode %1  rc=%2").arg(mode).arg(rc));
+}
+
+void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
+    const QString a = QStringLiteral("exposure absolute");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->cameraSetExposureAbsolute(shutterTime, autoEnabled);
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure shutter=%1 auto=%2  rc=%3").arg(shutterTime).arg(autoEnabled).arg(rc));
+    if (ok) {
+        emit exposureStatus(autoEnabled ? 2 : 1, shutterTime, autoEnabled, false);
+    }
+}
+
+void CameraWorker::cmdSetFaceAe(bool enabled) {
+    const QString a = QStringLiteral("face ae");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->cameraSetFaceAER(enabled ? 1 : 0);
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("face ae %1  rc=%2").arg(enabled ? "on" : "off").arg(rc));
+}
+
+void CameraWorker::cmdSetTrackSpeed(int speedType) {
+    const QString a = QStringLiteral("track speed");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("track speed %1  rc=%2").arg(speedType).arg(rc));
+    if (ok) {
+        emit trackSpeedStatus(speedType);
+    }
+}
+
+void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
+    const QString a = QStringLiteral("voice control state");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state);
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("voice cmd %1 state %2  rc=%3").arg(cmd).arg(state).arg(rc));
+}
+
+void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
+    const QString a = QStringLiteral("voice control lang");
+    if (!requireDevice(a)) return;
+    const int rc = m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlLanguage, lang);
+    const bool ok = (rc == RM_RET_OK);
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("voice lang %1  rc=%2").arg(lang == 1 ? "English" : "Chinese").arg(rc));
+}
+
 void CameraWorker::cmdReadImageParams() {
     if (!m_dev) return;
     int b = 50, c = 50, s = 50, sh = 50;
@@ -652,6 +720,12 @@ void CameraWorker::cmdReadImageParams() {
     int32_t wb_param = 5000;
     if (m_dev->cameraGetWhiteBalanceR(wb_type, wb_param) == RM_RET_OK) {
         emit whiteBalanceParams(wb_type == Device::DevWhiteBalanceAuto ? 0 : 1, wb_param);
+    }
+
+    int32_t shutter = 33;
+    bool autoExp = true;
+    if (m_dev->cameraGetExposureAbsolute(shutter, autoExp) == RM_RET_OK) {
+        emit exposureStatus(autoExp ? 2 : 1, shutter, autoExp, true);
     }
 }
 

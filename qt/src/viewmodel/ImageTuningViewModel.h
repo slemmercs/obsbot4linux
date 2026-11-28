@@ -20,8 +20,15 @@ class ImageTuningViewModel : public QObject {
     Q_PROPERTY(int wbTemp READ wbTemp WRITE setWbTemp NOTIFY whiteBalanceChanged)
     Q_PROPERTY(bool hdrOn READ hdrOn WRITE setHdr NOTIFY hdrChanged)
     Q_PROPERTY(bool hdrSupported READ hdrSupported NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool autoExposure READ autoExposure WRITE setAutoExposure NOTIFY exposureChanged)
+    Q_PROPERTY(int exposureValue READ exposureValue WRITE setExposureValue NOTIFY exposureChanged)
+    Q_PROPERTY(int exposureMin READ exposureMin CONSTANT)
+    Q_PROPERTY(int exposureMax READ exposureMax CONSTANT)
+    Q_PROPERTY(bool faceAe READ faceAe WRITE setFaceAe NOTIFY faceAeChanged)
     Q_PROPERTY(bool supportsImageTuning READ supportsImageTuning NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsWhiteBalance READ supportsWhiteBalance NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsExposure READ supportsExposure NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsFaceAe READ supportsFaceAe NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsHdr READ supportsHdr NOTIFY capabilitiesChanged)
 
 public:
@@ -52,22 +59,40 @@ public:
     void setHdr(bool on);
 
     bool hdrSupported() const { return m_hdrSupported; }
+    bool autoExposure() const { return m_autoExposure; }
+    void setAutoExposure(bool a);
+
+    int exposureValue() const { return m_exposureValue; }
+    void setExposureValue(int val);
+
+    int exposureMin() const { return 10; }
+    int exposureMax() const { return 42; }
+
+    bool faceAe() const { return m_faceAe; }
+    void setFaceAe(bool on);
+
     bool supportsImageTuning() const;
     bool supportsWhiteBalance() const;
+    bool supportsExposure() const;
+    bool supportsFaceAe() const;
     bool supportsHdr() const;
 
 public slots:
     void setImageParam(const QString &param, int value);
     void setWhiteBalance(int mode, int tempK);
+    void setExposure(bool autoEnabled, int shutterTime);
 
 signals:
     void imageParamsChanged();
     void whiteBalanceChanged();
+    void exposureChanged();
+    void faceAeChanged();
     void hdrChanged();
     void capabilitiesChanged();
 
 private slots:
     void onTelemetryReceived(const Obsbot::DeviceTelemetry &telemetry);
+    void onExposureStatus(int mode, int shutterTime, bool autoEnabled, bool faceAe);
 
 private:
     CameraWorker *m_worker = nullptr;
@@ -82,6 +107,9 @@ private:
     int m_wbTemp = 5000;
     bool m_hdrOn = false;
     bool m_hdrSupported = false;
+    bool m_autoExposure = true;
+    int m_exposureValue = 33;
+    bool m_faceAe = true;
 };
 
 } // namespace Obsbot

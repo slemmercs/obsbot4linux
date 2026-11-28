@@ -48,12 +48,21 @@ public:
     virtual int setAiMode(AiTrackingMode mode, int subMode = 0) = 0;
     virtual int getAiMode(int &mode, int &subMode) = 0;
     virtual int setFramingTarget(TrackingFramingTarget target) = 0;
+    virtual int setTrackSpeed(int speedType) = 0;
     virtual int setFaceFocus(bool on) = 0;
     virtual int setGestureControl(bool on) = 0;
+
+    // Voice Control
+    virtual int setVoiceControlState(int cmd, int state) = 0;
+    virtual int setVoiceControlLanguage(int lang) = 0;
 
     // Image & Exposure
     virtual int setImageParam(const QString &param, int value) = 0;
     virtual int setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) = 0;
+    virtual int setExposureMode(int mode) = 0;
+    virtual int setExposureAbsolute(int shutterTime, bool autoEnabled) = 0;
+    virtual int getExposureAbsolute(int &shutterTime, bool &autoEnabled) = 0;
+    virtual int setFaceAe(bool enabled) = 0;
     virtual int setHdr(bool on) = 0;
     virtual int getHdr(bool &on) = 0;
 

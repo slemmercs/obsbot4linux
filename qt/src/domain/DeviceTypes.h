@@ -67,6 +67,12 @@ struct DeviceTelemetry {
     int streamFps = 0;
     int micDuringSleep = -1;
     int autoSleepSeconds = -1;
+    uint8_t voiceCtrlMask = 0;
+    uint8_t voiceCtrlLang = 1; // 0=Chinese, 1=English
+    uint8_t aiTrackerSpeed = 1; // 0=Slow, 1=Std, 2=Fast
+    bool faceAe = false;
+    int exposureShutter = 33;
+    bool exposureAuto = true;
     std::chrono::steady_clock::time_point timestamp{};
 };
 

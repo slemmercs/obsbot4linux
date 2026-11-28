@@ -28,6 +28,8 @@ static QString controlKeyToString(ControlKey key) {
     case ControlKey::WhiteBalanceMode: return QStringLiteral("WhiteBalanceMode");
     case ControlKey::WhiteBalanceTemp: return QStringLiteral("WhiteBalanceTemp");
     case ControlKey::ExposureMode: return QStringLiteral("ExposureMode");
+    case ControlKey::ExposureAbsolute: return QStringLiteral("ExposureAbsolute");
+    case ControlKey::FaceAutoExposure: return QStringLiteral("FaceAutoExposure");
     case ControlKey::ExposureCompensation: return QStringLiteral("ExposureCompensation");
     case ControlKey::HdrMode: return QStringLiteral("HdrMode");
     case ControlKey::AutoSleepTimer: return QStringLiteral("AutoSleepTimer");
@@ -57,6 +59,8 @@ static ControlKey stringToControlKey(const QString &str) {
     if (str == QLatin1String("WhiteBalanceMode")) return ControlKey::WhiteBalanceMode;
     if (str == QLatin1String("WhiteBalanceTemp")) return ControlKey::WhiteBalanceTemp;
     if (str == QLatin1String("ExposureMode")) return ControlKey::ExposureMode;
+    if (str == QLatin1String("ExposureAbsolute")) return ControlKey::ExposureAbsolute;
+    if (str == QLatin1String("FaceAutoExposure")) return ControlKey::FaceAutoExposure;
     if (str == QLatin1String("ExposureCompensation")) return ControlKey::ExposureCompensation;
     if (str == QLatin1String("HdrMode")) return ControlKey::HdrMode;
     if (str == QLatin1String("AutoSleepTimer")) return ControlKey::AutoSleepTimer;
@@ -104,9 +108,11 @@ bool CapabilityService::isSupported(ControlKey key) const {
     case ControlKey::AiTrackingMode:
         return m_profile.supportsAiTracking;
     case ControlKey::TrackingFraming:
-    case ControlKey::TrackingSpeed:
-    case ControlKey::TrackingZone:
         return m_profile.supportsFramingTargets;
+    case ControlKey::TrackingSpeed:
+        return m_profile.supportsTrackSpeed;
+    case ControlKey::TrackingZone:
+        return false;
     case ControlKey::FaceAutofocus:
         return m_profile.supportsFaceAutofocus;
     case ControlKey::GestureControl:
@@ -123,6 +129,10 @@ bool CapabilityService::isSupported(ControlKey key) const {
     case ControlKey::WhiteBalanceTemp:
         return m_profile.supportsManualWbTemp;
     case ControlKey::ExposureMode:
+    case ControlKey::ExposureAbsolute:
+        return m_profile.supportsExposure;
+    case ControlKey::FaceAutoExposure:
+        return m_profile.supportsFaceAe;
     case ControlKey::ExposureCompensation:
         return m_profile.supportsExposureCompensation;
     case ControlKey::HdrMode:
