@@ -81,6 +81,7 @@ public slots:
     void setImageParam(const QString &param, int value);
     void setWhiteBalance(int mode, int tempK);
     void setExposure(bool autoEnabled, int shutterTime);
+    void resetDefaults();
 
 signals:
     void imageParamsChanged();
@@ -92,7 +93,6 @@ signals:
 
 private slots:
     void onTelemetryReceived(const Obsbot::DeviceTelemetry &telemetry);
-    void onExposureStatus(int mode, int shutterTime, bool autoEnabled, bool faceAe);
 
 private:
     CameraWorker *m_worker = nullptr;

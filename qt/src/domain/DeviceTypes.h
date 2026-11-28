@@ -73,6 +73,16 @@ struct DeviceTelemetry {
     bool faceAe = false;
     int exposureShutter = 33;
     bool exposureAuto = true;
+    bool exposureValid = false;
+
+    // Live image tuning parameters (-1 means unpopulated in this push)
+    int brightness = -1;
+    int contrast = -1;
+    int saturation = -1;
+    int sharpness = -1;
+    int wbMode = -1; // 0=Auto, 1=Manual
+    int wbTemp = -1;
+
     std::chrono::steady_clock::time_point timestamp{};
 };
 

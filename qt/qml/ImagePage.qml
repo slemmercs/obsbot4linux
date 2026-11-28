@@ -14,6 +14,8 @@ RowLayout {
     id: root
     spacing: Theme.s4
 
+    readonly property var vm: cam.imageTuningVM
+
     // A live, coral-styled slider. Applies to the device on release (few SDK
     // calls), and reflects the device's current value via `boundValue`.
     component ImageSlider: RowLayout {
@@ -29,7 +31,7 @@ RowLayout {
             enabled: cam.connected
             from: 0; to: 100; stepSize: 1
             value: row.boundValue
-            onPressedChanged: if (!pressed) cam.setImageParam(row.param, Math.round(value))
+            onPressedChanged: if (!pressed) root.vm.setImageParam(row.param, Math.round(value))
             opacity: enabled ? 1 : 0.4
 
             background: Rectangle {
@@ -86,13 +88,13 @@ RowLayout {
                     ActionButton {
                         text: "Reset defaults"; variant: "secondary"
                         enabled: cam.connected
-                        onClicked: cam.resetImageDefaults()
+                        onClicked: root.vm.resetDefaults()
                     }
                 }
-                ImageSlider { label: "Brightness"; param: "brightness"; boundValue: cam.brightness }
-                ImageSlider { label: "Contrast";   param: "contrast";   boundValue: cam.contrast }
-                ImageSlider { label: "Saturation"; param: "saturation"; boundValue: cam.saturation }
-                ImageSlider { label: "Sharpness";  param: "sharpness";  boundValue: cam.sharpness }
+                ImageSlider { label: "Brightness"; param: "brightness"; boundValue: root.vm.brightness }
+                ImageSlider { label: "Contrast";   param: "contrast";   boundValue: root.vm.contrast }
+                ImageSlider { label: "Saturation"; param: "saturation"; boundValue: root.vm.saturation }
+                ImageSlider { label: "Sharpness";  param: "sharpness";  boundValue: root.vm.sharpness }
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
 
@@ -131,17 +133,17 @@ RowLayout {
                     Text { text: "Mode"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && cam.capWb
+                        enabled: cam.connected && root.vm.supportsWhiteBalance
                         options: ["Auto", "Manual"]
-                        currentIndex: cam.wbMode
-                        onActivated: (i) => cam.setWbMode(i)
+                        currentIndex: root.vm.wbMode
+                        onActivated: (i) => root.vm.setWbMode(i)
                     }
                 }
 
                 RowLayout {
                     id: tempRow
                     spacing: 10
-                    enabled: cam.connected && cam.capWb && cam.wbMode === 1
+                    enabled: cam.connected && root.vm.supportsWhiteBalance && root.vm.wbMode === 1
                     opacity: enabled ? 1 : 0.4
                     Text { text: "Color temp"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Slider {
@@ -149,8 +151,8 @@ RowLayout {
                         Layout.fillWidth: true
                         enabled: tempRow.enabled
                         from: 2800; to: 7500; stepSize: 50
-                        value: cam.wbTemp
-                        onPressedChanged: if (!pressed) cam.setWbTemp(Math.round(value))
+                        value: root.vm.wbTemp
+                        onPressedChanged: if (!pressed) root.vm.setWbTemp(Math.round(value))
 
                         background: Rectangle {
                             x: tempSl.leftPadding
@@ -203,28 +205,28 @@ RowLayout {
                     Text { text: "Mode"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && cam.capExposure
+                        enabled: cam.connected && root.vm.supportsExposure
                         options: ["Auto", "Manual"]
-                        currentIndex: cam.imageTuningVM.autoExposure ? 0 : 1
-                        onActivated: (i) => cam.imageTuningVM.autoExposure = (i === 0)
+                        currentIndex: root.vm.autoExposure ? 0 : 1
+                        onActivated: (i) => root.vm.autoExposure = (i === 0)
                     }
                 }
 
                 RowLayout {
                     id: expRow
                     spacing: 10
-                    enabled: cam.connected && cam.capExposure && !cam.imageTuningVM.autoExposure
+                    enabled: cam.connected && root.vm.supportsExposure && !root.vm.autoExposure
                     opacity: enabled ? 1 : 0.4
                     Text { text: "Shutter"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Slider {
                         id: expSl
                         Layout.fillWidth: true
                         enabled: expRow.enabled
-                        from: cam.imageTuningVM.exposureMin
-                        to: cam.imageTuningVM.exposureMax
+                        from: root.vm.exposureMin
+                        to: root.vm.exposureMax
                         stepSize: 1
-                        value: cam.imageTuningVM.exposureValue
-                        onPressedChanged: if (!pressed) cam.imageTuningVM.exposureValue = Math.round(value)
+                        value: root.vm.exposureValue
+                        onPressedChanged: if (!pressed) root.vm.exposureValue = Math.round(value)
 
                         background: Rectangle {
                             x: expSl.leftPadding
@@ -262,9 +264,9 @@ RowLayout {
                     Layout.fillWidth: true
                     text: "Face AE (Auto Exposure)"
                     tone: Theme.live
-                    enabled: cam.connected && cam.imageTuningVM.supportsFaceAe
-                    checked: cam.imageTuningVM.faceAe
-                    onToggled: (c) => cam.imageTuningVM.faceAe = c
+                    enabled: cam.connected && root.vm.supportsFaceAe
+                    checked: root.vm.faceAe
+                    onToggled: (c) => root.vm.faceAe = c
                 }
             }
         }

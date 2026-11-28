@@ -110,10 +110,11 @@ signals:
 
 private slots:
     void onTelemetryReceived(const Obsbot::DeviceTelemetry &telemetry);
-    void onVoiceControlStatus(int mask, int lang);
-    void onTrackSpeedStatus(int speed);
 
 private:
+    void applyVoiceControlStatus(int mask, int lang);
+    void applyTrackSpeedStatus(int speed);
+
     CameraWorker *m_worker = nullptr;
     StateReconciler *m_reconciler = nullptr;
     CapabilityService *m_caps = nullptr;

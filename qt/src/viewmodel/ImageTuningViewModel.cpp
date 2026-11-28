@@ -20,9 +20,6 @@ ImageTuningViewModel::ImageTuningViewModel(CameraWorker *worker,
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &ImageTuningViewModel::capabilitiesChanged);
     }
-    if (m_worker) {
-        connect(m_worker, &CameraWorker::exposureStatus, this, &ImageTuningViewModel::onExposureStatus);
-    }
 }
 
 bool ImageTuningViewModel::supportsImageTuning() const {
@@ -45,18 +42,6 @@ bool ImageTuningViewModel::supportsHdr() const {
     return m_caps ? m_caps->isSupported(ControlKey::HdrMode) : false;
 }
 
-void ImageTuningViewModel::onExposureStatus(int mode, int shutterTime, bool autoEnabled, bool faceAe) {
-    Q_UNUSED(mode);
-    Q_UNUSED(faceAe);
-    bool changed = false;
-    if (m_autoExposure != autoEnabled || m_exposureValue != shutterTime) {
-        m_autoExposure = autoEnabled;
-        m_exposureValue = shutterTime;
-        changed = true;
-    }
-    if (changed) emit exposureChanged();
-}
-
 void ImageTuningViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
     if (m_hdrOn != telemetry.hdrActive) {
         m_hdrOn = telemetry.hdrActive;
@@ -66,6 +51,60 @@ void ImageTuningViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry)
         m_hdrSupported = telemetry.hdrSupported;
         emit capabilitiesChanged();
     }
+    if (telemetry.exposureValid) {
+        bool changed = false;
+        if (m_autoExposure != telemetry.exposureAuto || m_exposureValue != telemetry.exposureShutter) {
+            m_autoExposure = telemetry.exposureAuto;
+            m_exposureValue = telemetry.exposureShutter;
+            changed = true;
+        }
+        if (changed) emit exposureChanged();
+    }
+    if (telemetry.faceAe != m_faceAe && telemetry.faceAe) {
+        m_faceAe = telemetry.faceAe;
+        emit faceAeChanged();
+    }
+    bool imgChanged = false;
+    if (telemetry.brightness >= 0 && m_brightness != telemetry.brightness) {
+        m_brightness = telemetry.brightness;
+        imgChanged = true;
+    }
+    if (telemetry.contrast >= 0 && m_contrast != telemetry.contrast) {
+        m_contrast = telemetry.contrast;
+        imgChanged = true;
+    }
+    if (telemetry.saturation >= 0 && m_saturation != telemetry.saturation) {
+        m_saturation = telemetry.saturation;
+        imgChanged = true;
+    }
+    if (telemetry.sharpness >= 0 && m_sharpness != telemetry.sharpness) {
+        m_sharpness = telemetry.sharpness;
+        imgChanged = true;
+    }
+    if (imgChanged) {
+        emit imageParamsChanged();
+    }
+
+    bool wbChanged = false;
+    if (telemetry.wbMode >= 0 && m_wbMode != telemetry.wbMode) {
+        m_wbMode = telemetry.wbMode;
+        wbChanged = true;
+    }
+    if (telemetry.wbTemp >= 0 && m_wbTemp != telemetry.wbTemp) {
+        m_wbTemp = telemetry.wbTemp;
+        wbChanged = true;
+    }
+    if (wbChanged) {
+        emit whiteBalanceChanged();
+    }
+}
+
+void ImageTuningViewModel::resetDefaults() {
+    setImageParam(QStringLiteral("brightness"), 50);
+    setImageParam(QStringLiteral("contrast"), 50);
+    setImageParam(QStringLiteral("saturation"), 50);
+    setImageParam(QStringLiteral("sharpness"), 50);
+    setWhiteBalance(0, 5000);
 }
 
 void ImageTuningViewModel::setBrightness(int v) { setImageParam(QStringLiteral("brightness"), v); }

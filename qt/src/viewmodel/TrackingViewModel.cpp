@@ -20,10 +20,6 @@ TrackingViewModel::TrackingViewModel(CameraWorker *worker,
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &TrackingViewModel::capabilitiesChanged);
     }
-    if (m_worker) {
-        connect(m_worker, &CameraWorker::voiceControlStatus, this, &TrackingViewModel::onVoiceControlStatus);
-        connect(m_worker, &CameraWorker::trackSpeedStatus, this, &TrackingViewModel::onTrackSpeedStatus);
-    }
 }
 
 bool TrackingViewModel::supportsAiTracking() const {
@@ -60,14 +56,14 @@ void TrackingViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
         emit faceFocusChanged();
     }
     if (telemetry.voiceCtrlMask != 0 || telemetry.voiceCtrlLang != 0) {
-        onVoiceControlStatus(telemetry.voiceCtrlMask, telemetry.voiceCtrlLang);
+        applyVoiceControlStatus(telemetry.voiceCtrlMask, telemetry.voiceCtrlLang);
     }
     if (telemetry.aiTrackerSpeed > 0) {
-        onTrackSpeedStatus(telemetry.aiTrackerSpeed);
+        applyTrackSpeedStatus(telemetry.aiTrackerSpeed);
     }
 }
 
-void TrackingViewModel::onVoiceControlStatus(int mask, int lang) {
+void TrackingViewModel::applyVoiceControlStatus(int mask, int lang) {
     bool changed = false;
     if (m_voiceControlMask != mask) {
         m_voiceControlMask = mask;
@@ -82,7 +78,7 @@ void TrackingViewModel::onVoiceControlStatus(int mask, int lang) {
     }
 }
 
-void TrackingViewModel::onTrackSpeedStatus(int speed) {
+void TrackingViewModel::applyTrackSpeedStatus(int speed) {
     int uiSpeed = 1;
     if (speed == 1) uiSpeed = 0;
     else if (speed == 2) uiSpeed = 1;

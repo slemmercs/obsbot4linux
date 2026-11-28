@@ -622,13 +622,26 @@ void CameraWorker::cmdSetImage(const QString &param, int value) {
     if (!requireDevice(param)) return;
     const int v = value < 0 ? 0 : (value > 100 ? 100 : value);   // SDK range 0–100
     int rc = RM_RET_ERR;
-    if (param == QLatin1String("brightness"))      rc = m_dev->cameraSetImageBrightnessR(v);
-    else if (param == QLatin1String("contrast"))   rc = m_dev->cameraSetImageContrastR(v);
-    else if (param == QLatin1String("saturation")) rc = m_dev->cameraSetImageSaturationR(v);
-    else if (param == QLatin1String("sharpness"))  rc = m_dev->cameraSetImageSharpR(v);
+    if (m_cameraDevice) {
+        rc = m_cameraDevice->setImageParam(param, v);
+    } else if (m_dev) {
+        if (param == QLatin1String("brightness"))      rc = m_dev->cameraSetImageBrightnessR(v);
+        else if (param == QLatin1String("contrast"))   rc = m_dev->cameraSetImageContrastR(v);
+        else if (param == QLatin1String("saturation")) rc = m_dev->cameraSetImageSaturationR(v);
+        else if (param == QLatin1String("sharpness"))  rc = m_dev->cameraSetImageSharpR(v);
+    }
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(param, ok, rc, QString::number(v));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1 = %2  rc=%3").arg(param).arg(v).arg(rc));
+    if (ok) {
+        Obsbot::DeviceTelemetry telem;
+        if (param == QLatin1String("brightness")) telem.brightness = v;
+        else if (param == QLatin1String("contrast")) telem.contrast = v;
+        else if (param == QLatin1String("saturation")) telem.saturation = v;
+        else if (param == QLatin1String("sharpness")) telem.sharpness = v;
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
+    }
 }
 
 void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
@@ -638,19 +651,29 @@ void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
     emit logLine("cmd", QStringLiteral("→ white balance %1 (%2K)")
                             .arg(mode == 0 ? "auto" : "manual")
                             .arg(tempK));
-    const int rc = m_dev->cameraSetWhiteBalanceR(wbType, tempK);
+    int rc = RM_RET_ERR;
+    if (m_cameraDevice) {
+        rc = m_cameraDevice->setWhiteBalance(mode == 0 ? Obsbot::WhiteBalanceMode::Auto : Obsbot::WhiteBalanceMode::Manual, tempK);
+    } else if (m_dev) {
+        rc = m_dev->cameraSetWhiteBalanceR(wbType, tempK);
+    }
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("white balance %1  rc=%2").arg(mode == 0 ? "auto" : "manual").arg(rc));
     if (ok) {
         emit whiteBalanceParams(mode, tempK);
+        Obsbot::DeviceTelemetry telem;
+        telem.wbMode = mode;
+        telem.wbTemp = tempK;
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
     }
 }
 
 void CameraWorker::cmdSetExposureMode(int mode) {
     const QString a = QStringLiteral("exposure mode");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->cameraSetExposureModeR(mode);
+    const int rc = m_cameraDevice ? m_cameraDevice->setExposureMode(mode) : (m_dev ? m_dev->cameraSetExposureModeR(mode) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure mode %1  rc=%2").arg(mode).arg(rc));
@@ -659,40 +682,56 @@ void CameraWorker::cmdSetExposureMode(int mode) {
 void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
     const QString a = QStringLiteral("exposure absolute");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->cameraSetExposureAbsolute(shutterTime, autoEnabled);
+    const int rc = m_cameraDevice ? m_cameraDevice->setExposureAbsolute(shutterTime, autoEnabled) : (m_dev ? m_dev->cameraSetExposureAbsolute(shutterTime, autoEnabled) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure shutter=%1 auto=%2  rc=%3").arg(shutterTime).arg(autoEnabled).arg(rc));
     if (ok) {
         emit exposureStatus(autoEnabled ? 2 : 1, shutterTime, autoEnabled, false);
+        Obsbot::DeviceTelemetry telem;
+        telem.exposureValid = true;
+        telem.exposureAuto = autoEnabled;
+        telem.exposureShutter = shutterTime;
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
     }
 }
 
 void CameraWorker::cmdSetFaceAe(bool enabled) {
     const QString a = QStringLiteral("face ae");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->cameraSetFaceAER(enabled ? 1 : 0);
+    const int rc = m_cameraDevice ? m_cameraDevice->setFaceAe(enabled) : (m_dev ? m_dev->cameraSetFaceAER(enabled ? 1 : 0) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("face ae %1  rc=%2").arg(enabled ? "on" : "off").arg(rc));
+    if (ok) {
+        Obsbot::DeviceTelemetry telem;
+        telem.faceAe = enabled;
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
+    }
 }
 
 void CameraWorker::cmdSetTrackSpeed(int speedType) {
     const QString a = QStringLiteral("track speed");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+    const int rc = m_cameraDevice ? m_cameraDevice->setTrackSpeed(speedType) : (m_dev ? m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType)) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("track speed %1  rc=%2").arg(speedType).arg(rc));
     if (ok) {
         emit trackSpeedStatus(speedType);
+        Obsbot::DeviceTelemetry telem;
+        telem.aiTrackerSpeed = static_cast<uint8_t>(speedType);
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
     }
 }
 
 void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
     const QString a = QStringLiteral("voice control state");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state);
+    const int rc = m_cameraDevice ? m_cameraDevice->setVoiceControlState(cmd, state) : (m_dev ? m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice cmd %1 state %2  rc=%3").arg(cmd).arg(state).arg(rc));
@@ -701,10 +740,16 @@ void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
 void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
     const QString a = QStringLiteral("voice control lang");
     if (!requireDevice(a)) return;
-    const int rc = m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlLanguage, lang);
+    const int rc = m_cameraDevice ? m_cameraDevice->setVoiceControlLanguage(lang) : (m_dev ? m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlLanguage, lang) : -1);
     const bool ok = (rc == RM_RET_OK);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice lang %1  rc=%2").arg(lang == 1 ? "English" : "Chinese").arg(rc));
+    if (ok) {
+        Obsbot::DeviceTelemetry telem;
+        telem.voiceCtrlLang = static_cast<uint8_t>(lang);
+        telem.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(telem);
+    }
 }
 
 void CameraWorker::cmdReadImageParams() {
@@ -716,17 +761,31 @@ void CameraWorker::cmdReadImageParams() {
     m_dev->cameraGetImageSharpR(sh);
     emit imageParams(b, c, s, sh);
 
+    Obsbot::DeviceTelemetry telem;
+    telem.brightness = b;
+    telem.contrast = c;
+    telem.saturation = s;
+    telem.sharpness = sh;
+
     Device::DevWhiteBalanceType wb_type = Device::DevWhiteBalanceAuto;
     int32_t wb_param = 5000;
     if (m_dev->cameraGetWhiteBalanceR(wb_type, wb_param) == RM_RET_OK) {
-        emit whiteBalanceParams(wb_type == Device::DevWhiteBalanceAuto ? 0 : 1, wb_param);
+        const int wbMode = (wb_type == Device::DevWhiteBalanceAuto ? 0 : 1);
+        emit whiteBalanceParams(wbMode, wb_param);
+        telem.wbMode = wbMode;
+        telem.wbTemp = wb_param;
     }
 
     int32_t shutter = 33;
     bool autoExp = true;
     if (m_dev->cameraGetExposureAbsolute(shutter, autoExp) == RM_RET_OK) {
         emit exposureStatus(autoExp ? 2 : 1, shutter, autoExp, true);
+        telem.exposureValid = true;
+        telem.exposureAuto = autoExp;
+        telem.exposureShutter = shutter;
     }
+    telem.timestamp = std::chrono::steady_clock::now();
+    Obsbot::EventBus::instance().telemetryReceived(telem);
 }
 
 void CameraWorker::cmdPresetCapture(int idx) {
