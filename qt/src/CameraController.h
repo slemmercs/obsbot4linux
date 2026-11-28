@@ -18,13 +18,31 @@
 #include <QVariantList>
 
 #include "Settings.h"
+#include "viewmodel/ConnectionViewModel.h"
+#include "viewmodel/PtzViewModel.h"
+#include "viewmodel/TrackingViewModel.h"
+#include "viewmodel/ImageTuningViewModel.h"
+#include "viewmodel/PresetViewModel.h"
 
 class CameraWorker;
 class QTimer;
 class QProcess;
 
+namespace Obsbot {
+class StateReconciler;
+class CapabilityService;
+class PresetService;
+}
+
 class CameraController : public QObject {
     Q_OBJECT
+
+    // ----- specialized ViewModels (Hexagonal Architecture) -----
+    Q_PROPERTY(Obsbot::ConnectionViewModel* connectionVM READ connectionVM CONSTANT)
+    Q_PROPERTY(Obsbot::PtzViewModel* ptzVM READ ptzVM CONSTANT)
+    Q_PROPERTY(Obsbot::TrackingViewModel* trackingVM READ trackingVM CONSTANT)
+    Q_PROPERTY(Obsbot::ImageTuningViewModel* imageTuningVM READ imageTuningVM CONSTANT)
+    Q_PROPERTY(Obsbot::PresetViewModel* presetVM READ presetVM CONSTANT)
 
     // ----- connection / identity -----
     Q_PROPERTY(int connState READ connState NOTIFY connStateChanged)
@@ -147,13 +165,19 @@ public:
     int wbTemp() const { return m_settings.wbTemp; }
     QString appVersion() const;
 
-    bool capAi() const { return true; }
-    bool capFace() const { return true; }
-    bool capFov() const { return true; }
-    bool capImage() const { return true; }          // brightness/contrast/sat/sharp: SDK 0–100
-    bool capWb() const { return true; }             // White balance verified on Tiny 3 Lite
-    bool capGesture() const { return true; }        // aiSetGestureCtrlIndividualR (rc reported honestly)
-    bool capHdr() const { return m_hdrSupport; }    // device-reported hdr_support for the current mode
+    Obsbot::ConnectionViewModel *connectionVM() const { return m_connVM; }
+    Obsbot::PtzViewModel *ptzVM() const { return m_ptzVM; }
+    Obsbot::TrackingViewModel *trackingVM() const { return m_trackingVM; }
+    Obsbot::ImageTuningViewModel *imageTuningVM() const { return m_imageVM; }
+    Obsbot::PresetViewModel *presetVM() const { return m_presetVM; }
+
+    bool capAi() const;
+    bool capFace() const;
+    bool capFov() const;
+    bool capImage() const;
+    bool capWb() const;
+    bool capGesture() const;
+    bool capHdr() const;
     bool capTrackingAdvanced() const { return false; }   // framing/sensitivity/zone unverified
     QString capUnverifiedReason() const {
         return QStringLiteral("Not verified against the Tiny 3 SDK — disabled to stay honest.");
@@ -308,4 +332,13 @@ private:
     QProcess *m_previewProc = nullptr;
 
     AppSettings m_settings;
+
+    Obsbot::StateReconciler *m_reconciler = nullptr;
+    Obsbot::CapabilityService *m_caps = nullptr;
+    Obsbot::PresetService *m_presetService = nullptr;
+    Obsbot::ConnectionViewModel *m_connVM = nullptr;
+    Obsbot::PtzViewModel *m_ptzVM = nullptr;
+    Obsbot::TrackingViewModel *m_trackingVM = nullptr;
+    Obsbot::ImageTuningViewModel *m_imageVM = nullptr;
+    Obsbot::PresetViewModel *m_presetVM = nullptr;
 };

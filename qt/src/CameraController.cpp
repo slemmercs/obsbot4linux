@@ -1,6 +1,16 @@
 #include "CameraController.h"
 #include "CameraWorker.h"
 #include "PreviewFormats.h"
+#include "domain/DeviceProfileRegistry.h"
+#include "hal/V4l2DeviceResolver.h"
+#include "service/CapabilityService.h"
+#include "service/PresetService.h"
+#include "service/StateReconciler.h"
+#include "viewmodel/ConnectionViewModel.h"
+#include "viewmodel/ImageTuningViewModel.h"
+#include "viewmodel/PresetViewModel.h"
+#include "viewmodel/PtzViewModel.h"
+#include "viewmodel/TrackingViewModel.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -25,27 +35,7 @@ constexpr int kAiSwitching = 6;
 
 // Find the first V4L2 video capture node whose card name contains "OBSBOT".
 QString findObsbotCaptureDevice() {
-    QStringList nodes = QDir(QStringLiteral("/dev"))
-                            .entryList({QStringLiteral("video*")}, QDir::System | QDir::Files);
-    std::sort(nodes.begin(), nodes.end(), [](const QString &a, const QString &b) {
-        return a.mid(5).toInt() < b.mid(5).toInt();
-    });
-    for (const QString &n : nodes) {
-        const QString path = QStringLiteral("/dev/") + n;
-        const int fd = ::open(path.toLocal8Bit().constData(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        if (fd < 0) continue;
-        v4l2_capability cap{};
-        const bool ok = (::ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0);
-        ::close(fd);
-        if (!ok) continue;
-        const __u32 caps = (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps
-                                                                     : cap.capabilities;
-        if (!(caps & V4L2_CAP_VIDEO_CAPTURE)) continue;
-        const QString card = QString::fromLatin1(reinterpret_cast<const char *>(cap.card));
-        if (card.contains(QLatin1String("OBSBOT"), Qt::CaseInsensitive))
-            return path;
-    }
-    return QString();
+    return Obsbot::V4l2DeviceResolver::findObsbotVideoDevice();
 }
 
 // NOTE: contains a UTF-8 degree sign — convert with fromUtf8, never fromLatin1
@@ -85,6 +75,20 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_worker = new CameraWorker;   // no parent: it will live on m_thread
     m_worker->moveToThread(&m_thread);
     connect(&m_thread, &QThread::started, m_worker, &CameraWorker::init);
+
+    m_reconciler = new Obsbot::StateReconciler(this);
+    m_caps = new Obsbot::CapabilityService(QString(), this);
+    m_presetService = new Obsbot::PresetService(QString(), this);
+    m_connVM = new Obsbot::ConnectionViewModel(m_worker, m_reconciler, m_caps, this);
+    m_ptzVM = new Obsbot::PtzViewModel(m_worker, m_reconciler, m_caps, this);
+    m_trackingVM = new Obsbot::TrackingViewModel(m_worker, m_reconciler, m_caps, this);
+    m_imageVM = new Obsbot::ImageTuningViewModel(m_worker, m_reconciler, m_caps, this);
+    m_presetVM = new Obsbot::PresetViewModel(m_worker, m_reconciler, m_presetService, this);
+
+    connect(m_caps, &Obsbot::CapabilityService::capabilityChanged, this, [this](Obsbot::ControlKey, bool) {
+        emit imageChanged();
+        emit aiChanged();
+    });
 
     m_gesture = m_settings.gesture;   // restore last gesture intent
 
@@ -132,6 +136,28 @@ void CameraController::start(int waitMs) {
 bool CameraController::aiTracking() const { return m_aiPending ? m_targetTracking : m_aiTracking; }
 bool CameraController::faceFocus() const { return m_aiPending ? m_targetFace : m_faceFocus; }
 bool CameraController::gesture() const { return m_gesture; }
+
+bool CameraController::capAi() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::AiTrackingMode) : true;
+}
+bool CameraController::capFace() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::FaceAutofocus) : true;
+}
+bool CameraController::capFov() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::FieldOfView) : true;
+}
+bool CameraController::capImage() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::Brightness) : true;
+}
+bool CameraController::capWb() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::WhiteBalanceMode) : true;
+}
+bool CameraController::capGesture() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::GestureControl) : true;
+}
+bool CameraController::capHdr() const {
+    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::HdrMode) : m_hdrSupport;
+}
 
 QString CameraController::previewRes() const {
     const int i = m_settings.previewResIndex;
@@ -622,7 +648,20 @@ void CameraController::onConnectionResolved(bool found, const QString &product, 
     if (found) {
         m_connState = Connected;
         m_product = product; m_sn = sn; m_firmware = fw; m_mode = mode; m_enumId = enumId;
+
+        Obsbot::DeviceIdentity id;
+        id.rawEnumId = enumId;
+        id.modelName = product;
+        id.serialNumber = sn;
+        id.firmwareVersion = fw;
+        id.connectionMode = mode;
+        auto profile = Obsbot::DeviceProfileRegistry::getProfile(enumId, product);
+        if (m_caps) m_caps->setDevice(id, profile);
+        if (m_presetService) m_presetService->setDeviceKey(id.storageKey());
+
         emit identityChanged();
+        emit imageChanged();
+        emit aiChanged();
         // Align the device's FOV with the restored UI setting (benign, no motion).
         QMetaObject::invokeMethod(m_worker, "cmdSetFov", Qt::QueuedConnection,
                                   Q_ARG(int, m_settings.fovIndex),
