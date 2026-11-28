@@ -55,6 +55,12 @@ qt_add_executable(obsbot4linux
     src/hal/V4l2DeviceResolver.cpp
     src/hal/ObsbotSdkBridge.cpp
     src/hal/MockCameraDevice.cpp
+    src/viewmodel/ConnectionViewModel.cpp
+    src/viewmodel/PtzViewModel.cpp
+    src/viewmodel/TrackingViewModel.cpp
+    src/viewmodel/ImageTuningViewModel.cpp
+    src/viewmodel/PresetViewModel.cpp
+    src/viewmodel/PreviewViewModel.cpp
 )
 
 # Theme.qml is a singleton (pragma Singleton).

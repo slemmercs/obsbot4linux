@@ -76,6 +76,7 @@ public:
     ~PreviewEngine() override;
 
     bool available() const { return !m_devPath.isEmpty(); }
+    QString devPath() const { return m_devPath; }
     QString unavailableReason() const;
     bool active() const { return m_active; }
     QVideoSink *videoSink() const { return m_sink; }
