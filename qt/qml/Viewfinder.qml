@@ -20,14 +20,14 @@ Rectangle {
     border.color: Theme.border
     clip: true
 
-    readonly property bool live: cam.connected && !cam.asleep
+    readonly property bool live: cam.connectionVM.connected && !cam.connectionVM.sleeping
 
     // faint accent glow behind the (notional) subject — hidden once real video runs
     Rectangle {
         anchors.centerIn: parent
         width: parent.width * 0.7; height: width; radius: width / 2
         color: Theme.accent
-        opacity: (root.live && !preview.active) ? 0.05 : 0.0
+        opacity: (root.live && !cam.previewVM.active) ? 0.05 : 0.0
         Behavior on opacity { NumberAnimation { duration: Theme.base } }
     }
 
@@ -36,7 +36,7 @@ Rectangle {
         id: vout
         anchors.fill: parent
         fillMode: VideoOutput.PreserveAspectFit
-        visible: preview.active
+        visible: cam.previewVM.active
     }
     // Viewfinder is instantiated on THREE pages (Control / Image / Tracking) but
     // QMediaCaptureSession drives exactly ONE sink — so the instance that is
@@ -44,19 +44,19 @@ Rectangle {
     // page switch, so onVisibleChanged re-routes the stream to the current page
     // (a naive last-created-wins assignment left frames rendering into a hidden
     // page while the visible one stayed black).
-    function claimSink() { if (visible) preview.videoSink = vout.videoSink }
+    function claimSink() { if (visible) cam.previewVM.videoSink = vout.videoSink }
     Component.onCompleted: claimSink()
     onVisibleChanged: claimSink()
     // Stop the stream before this item's VideoOutput/sink is destroyed (the QML
     // engine is torn down before PreviewEngine at shutdown) — don't leave the
     // capture session pointing at a dead sink.
-    Component.onDestruction: preview.stop()
+    Component.onDestruction: cam.previewVM.stop()
 
     // dim wash while asleep (below the overlays so the Wake button stays bright)
     Rectangle {
         anchors.fill: parent
         color: "#000000"
-        opacity: (cam.connected && cam.asleep) ? 0.35 : 0.0
+        opacity: (cam.connectionVM.connected && cam.connectionVM.sleeping) ? 0.35 : 0.0
         Behavior on opacity { NumberAnimation { duration: Theme.base } }
     }
 
@@ -93,21 +93,21 @@ Rectangle {
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 8; height: 8; radius: 4
-            color: preview.active ? Theme.live : Theme.dimmer
+            color: cam.previewVM.active ? Theme.live : Theme.dimmer
             SequentialAnimation on opacity {
-                running: root.live && preview.active; loops: Animation.Infinite
+                running: root.live && cam.previewVM.active; loops: Animation.Infinite
                 NumberAnimation { from: 1.0; to: 0.3; duration: 700 }
                 NumberAnimation { from: 0.3; to: 1.0; duration: 700 }
             }
         }
         Text {
-            text: preview.active ? "LIVE PREVIEW" : "LIVE PREVIEW OFF"
-            color: preview.active ? Theme.fg : Theme.dim
+            text: cam.previewVM.active ? "LIVE PREVIEW" : "LIVE PREVIEW OFF"
+            color: cam.previewVM.active ? Theme.fg : Theme.dim
             font.family: Theme.mono; font.pixelSize: 11; font.letterSpacing: 1
         }
         Text {
-            visible: preview.active && cam.fps > 0
-            text: "· " + cam.fps + " FPS"
+            visible: cam.previewVM.active && cam.systemVM.streamFps > 0
+            text: "· " + cam.systemVM.streamFps + " FPS"
             color: Theme.accentSoft
             font.family: Theme.mono; font.pixelSize: 11
         }
@@ -116,7 +116,7 @@ Rectangle {
     // Preview Off Center Overlay (shown when camera is connected and awake, but video stream is not active)
     ColumnLayout {
         anchors.centerIn: parent
-        visible: root.live && !preview.active && !cam.asleep && !cam.discovering
+        visible: root.live && !cam.previewVM.active && !cam.connectionVM.sleeping && !cam.connectionVM.discovering
         spacing: 12
         Layout.alignment: Qt.AlignHCenter
 
@@ -154,10 +154,10 @@ Rectangle {
                     Layout.alignment: Qt.AlignHCenter
                     text: "Start Live Preview ▶"
                     variant: "primary"
-                    enabled: (preview.available && root.live)
+                    enabled: (cam.previewVM.available && root.live)
                     onClicked: {
-                        cam.stopPreview();
-                        preview.start();
+                        cam.previewVM.stopFallback();
+                        cam.previewVM.start();
                     }
                 }
             }
@@ -168,7 +168,7 @@ Rectangle {
     Text {
         visible: root.live
         anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 12
-        text: "ZOOM " + (cam.zoomValid ? cam.zoom.toFixed(2) + "x" : "—")
+        text: "ZOOM " + (cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x" : "—")
         color: Theme.dim
         font.family: Theme.mono
         font.pixelSize: 11
@@ -185,16 +185,16 @@ Rectangle {
         ActionButton {
             text: "ffplay ↗"
             variant: "ghost"
-            enabled: cam.previewAvailable && root.live
-            onClicked: { preview.stop(); cam.launchPreview() }
+            enabled: cam.previewVM.previewAvailable && root.live
+            onClicked: { cam.previewVM.launchFallback() }
         }
         // embedded preview toggle; stays enabled while active so a running
         // stream can always be stopped, even mid-sleep/disconnect.
         ActionButton {
-            text: preview.active ? "stop preview ■" : "preview ▶"
-            variant: preview.active ? "secondary" : "ghost"
-            enabled: (preview.available && root.live) || preview.active
-            onClicked: { if (!preview.active) cam.stopPreview(); preview.toggle() }
+            text: cam.previewVM.active ? "stop preview ■" : "preview ▶"
+            variant: cam.previewVM.active ? "secondary" : "ghost"
+            enabled: (cam.previewVM.available && root.live) || cam.previewVM.active
+            onClicked: { cam.previewVM.toggle() }
         }
     }
 
@@ -203,7 +203,7 @@ Rectangle {
     // Discovering: concentric scan rings
     Item {
         anchors.centerIn: parent
-        visible: cam.discovering
+        visible: cam.connectionVM.discovering
         width: 160; height: 200
         Repeater {
             model: 3
@@ -215,12 +215,12 @@ Rectangle {
                 color: "transparent"
                 border.width: 2; border.color: Theme.degraded
                 SequentialAnimation on scale {
-                    running: cam.discovering; loops: Animation.Infinite
+                    running: cam.connectionVM.discovering; loops: Animation.Infinite
                     PauseAnimation { duration: index * 500 }
                     NumberAnimation { from: 0.4; to: 4.5; duration: 1500; easing.type: Easing.OutCubic }
                 }
                 SequentialAnimation on opacity {
-                    running: cam.discovering; loops: Animation.Infinite
+                    running: cam.connectionVM.discovering; loops: Animation.Infinite
                     PauseAnimation { duration: index * 500 }
                     NumberAnimation { from: 0.6; to: 0.0; duration: 1500 }
                 }
@@ -238,28 +238,28 @@ Rectangle {
     // Disconnected: video-off glyph + Rescan
     Column {
         anchors.centerIn: parent
-        visible: cam.connState === 0
+        visible: cam.connectionVM.connectionState === 0
         spacing: 12
         RingGlyph { anchors.horizontalCenter: parent.horizontalCenter; size: 34; color: Theme.offline }
         Text { anchors.horizontalCenter: parent.horizontalCenter; text: "No device found"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
         ActionButton {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Rescan"; variant: "secondary"
-            onClicked: cam.rescan()
+            onClicked: cam.connectionVM.rescan()
         }
     }
 
     // Asleep: moon glyph + Wake
     Column {
         anchors.centerIn: parent
-        visible: cam.connected && cam.asleep
+        visible: cam.connectionVM.connected && cam.connectionVM.sleeping
         spacing: 12
         Text { anchors.horizontalCenter: parent.horizontalCenter; text: "☾"; color: Theme.degraded; font.pixelSize: 34 }
         Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Camera asleep"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
         ActionButton {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "Wake"; variant: "primary"; action: "wake"
-            onClicked: cam.wake()
+            onClicked: cam.connectionVM.wake()
         }
     }
 }

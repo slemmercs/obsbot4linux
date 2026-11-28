@@ -23,8 +23,11 @@
 #include "viewmodel/TrackingViewModel.h"
 #include "viewmodel/ImageTuningViewModel.h"
 #include "viewmodel/PresetViewModel.h"
+#include "viewmodel/SystemViewModel.h"
+#include "viewmodel/PreviewViewModel.h"
 
 class CameraWorker;
+class PreviewEngine;
 class QTimer;
 class QProcess;
 
@@ -43,6 +46,8 @@ class CameraController : public QObject {
     Q_PROPERTY(Obsbot::TrackingViewModel* trackingVM READ trackingVM CONSTANT)
     Q_PROPERTY(Obsbot::ImageTuningViewModel* imageTuningVM READ imageTuningVM CONSTANT)
     Q_PROPERTY(Obsbot::PresetViewModel* presetVM READ presetVM CONSTANT)
+    Q_PROPERTY(Obsbot::SystemViewModel* systemVM READ systemVM CONSTANT)
+    Q_PROPERTY(Obsbot::PreviewViewModel* previewVM READ previewVM CONSTANT)
 
     // ----- connection / identity -----
     Q_PROPERTY(int connState READ connState NOTIFY connStateChanged)
@@ -175,6 +180,10 @@ public:
     Obsbot::TrackingViewModel *trackingVM() const { return m_trackingVM; }
     Obsbot::ImageTuningViewModel *imageTuningVM() const { return m_imageVM; }
     Obsbot::PresetViewModel *presetVM() const { return m_presetVM; }
+    Obsbot::SystemViewModel *systemVM() const { return m_systemVM; }
+    Obsbot::PreviewViewModel *previewVM() const { return m_previewVM; }
+
+    void attachPreviewEngine(PreviewEngine *engine);
 
     bool capAi() const;
     bool capFace() const;
@@ -347,4 +356,6 @@ private:
     Obsbot::TrackingViewModel *m_trackingVM = nullptr;
     Obsbot::ImageTuningViewModel *m_imageVM = nullptr;
     Obsbot::PresetViewModel *m_presetVM = nullptr;
+    Obsbot::SystemViewModel *m_systemVM = nullptr;
+    Obsbot::PreviewViewModel *m_previewVM = nullptr;
 };

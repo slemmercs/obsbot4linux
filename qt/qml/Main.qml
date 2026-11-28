@@ -28,7 +28,7 @@ ApplicationWindow {
     // stop-on-window-blur: one of the four required PTZ-velocity safety stops.
     // If the window loses focus/deactivates while the puck is held, halt motion
     // immediately rather than relying solely on the drag-release/deadman paths.
-    onActiveChanged: if (!active) cam.gimbalStop()
+    onActiveChanged: if (!active) cam.ptzVM.stop()
 
     readonly property var pageTitles: ["Live Control", "Image & Exposure", "AI & Voice Control", "Presets", "Settings", "Activity Log"]
 

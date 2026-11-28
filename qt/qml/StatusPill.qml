@@ -7,7 +7,7 @@ import Obsbot
 
 Item {
     id: root
-    property int state: cam.connState   // 0=Disconnected,1=Discovering,2=Connected
+    property int state: cam.connectionVM.connectionState   // 0=Disconnected,1=Discovering,2=Connected
     readonly property color tone: state === 2 ? Theme.live : state === 1 ? Theme.degraded : Theme.offline
     readonly property string label: state === 2 ? "CONNECTED" : state === 1 ? "DISCOVERING" : "DISCONNECTED"
 

@@ -90,9 +90,9 @@ Rectangle {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 8; height: 8; radius: 4
-            color: cam.connected ? Theme.live : cam.discovering ? Theme.degraded : Theme.offline
+            color: cam.connectionVM.connected ? Theme.live : cam.connectionVM.discovering ? Theme.degraded : Theme.offline
             SequentialAnimation on opacity {
-                running: cam.connected; loops: Animation.Infinite
+                running: cam.connectionVM.connected; loops: Animation.Infinite
                 NumberAnimation { from: 1.0; to: 0.3; duration: 900 }
                 NumberAnimation { from: 0.3; to: 1.0; duration: 900 }
             }
@@ -107,7 +107,7 @@ Rectangle {
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "v" + cam.appVersion
+            text: "v" + cam.systemVM.appVersion
             color: Theme.dimmer
             font.family: Theme.mono
             font.pixelSize: 8

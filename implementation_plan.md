@@ -110,26 +110,23 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 
 ---
 
-## [Implementation Order]
+## [Testing Status]
+- **All 6/6 test suites passing 100% in Docker CTest**:
+  1. `settings_roundtrip` (PASS)
+  2. `state_reconciler` (PASS)
+  3. `mock_camera_device` (PASS)
+  4. `preset_service` (PASS)
+  5. `system_viewmodel` (PASS)
+  6. `preview_viewmodel` (PASS)
+- **Standalone AppImage Packaging**:
+  - Successfully built via `./build-in-docker.sh` (`dist/OBSBOT4Linux-x86_64.AppImage`).
+- **Live Hardware Verification**:
+  - Live execution of `./dist/OBSBOT4Linux-x86_64.AppImage --self-test` verified against connected OBSBOT Tiny 3 Lite (SN RMOWUHI2033OPC, FW 6.5.11.1, enum 19).
 
-1. **Create `SystemViewModel`**:
-   - Implement `SystemViewModel.h` and `SystemViewModel.cpp`.
-   - Register in `qt/CMakeLists.txt`.
-   - Create and run `system_viewmodel_test.cpp`.
-2. **Expand `PreviewViewModel`**:
-   - Implement `videoSink` pass-through, resolution management, auto-start, and external `ffplay` lifecycle inside `PreviewViewModel`.
-3. **Wire ViewModels into `CameraController` and `main.cpp`**:
-   - Instantiate `SystemViewModel` in `CameraController`.
-   - Provide `cam.systemVM` and `cam.previewVM` to QML.
-4. **Migrate Remaining QML Pages**:
-   - `Viewfinder.qml` -> `cam.previewVM`, `cam.connectionVM`, `cam.ptzVM`.
-   - `SettingsPage.qml` -> `cam.systemVM`, `cam.previewVM`.
-   - `LogPage.qml` -> `cam.connectionVM`, `cam.systemVM`.
-   - `StatusPill.qml` -> `cam.connectionVM`.
-   - `NavRail.qml` -> `cam.connectionVM`, `cam.systemVM`.
-   - `Main.qml` -> `cam.ptzVM`.
-5. **Thin `CameraController`**:
-   - Prune residual logic and forward remaining methods to `SystemViewModel` and `PreviewViewModel`.
-6. **Full Validation**:
-   - Run all 5 unit test suites in Docker.
-   - Build AppImage and run live `--self-test` on the OBSBOT Tiny 3 Lite.
+---
+
+## Status: Phase 4 Completed Successfully!
+- `SystemViewModel` and `PreviewViewModel` fully operational.
+- All remaining QML views migrated (`Viewfinder.qml`, `SettingsPage.qml`, `LogPage.qml`, `StatusPill.qml`, `NavRail.qml`, `Main.qml`).
+- `CameraController` thinned to an application facade/shell coordinator.
+

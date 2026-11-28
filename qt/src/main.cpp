@@ -99,34 +99,11 @@ int main(int argc, char **argv) {
     // video). Declared after the controller so it is destroyed FIRST, releasing
     // the UVC node before the controller's sleep-on-exit/shutdown sequence runs.
     PreviewEngine preview;
-    // Preview events flow into the same activity log as everything else
-    // (signal → signal chain).
-    QObject::connect(&preview, &PreviewEngine::logLine,
-                     &controller, &CameraController::logLine);
-    // Keep the engine's capture mode synced to the persisted resolution choice.
-    preview.setResIndex(controller.previewResIndex());
-    QObject::connect(&controller, &CameraController::settingsChanged, &preview,
-                     [&controller, &preview]() {
-                         preview.setResIndex(controller.previewResIndex());
-                     });
-
-    // Auto-start live preview on connect (opt-in via settings, default ON so user sees camera immediately).
-    QObject::connect(&controller, &CameraController::connStateChanged, &preview,
-                     [&controller, &preview]() {
-                         if (controller.connected() && !controller.asleep()
-                             && controller.previewAutoStart() && preview.available() && !preview.active()) {
-                             QTimer::singleShot(300, &preview, [&controller, &preview]() {
-                                 if (controller.connected() && !controller.asleep()
-                                     && controller.previewAutoStart() && preview.available() && !preview.active()) {
-                                     preview.start();
-                                 }
-                             });
-                         }
-                     });
+    controller.attachPreviewEngine(&preview);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("cam", &controller);
-    engine.rootContext()->setContextProperty("preview", &preview);
+    engine.rootContext()->setContextProperty("preview", controller.previewVM());
     engine.loadFromModule("Obsbot", "Main");
     if (engine.rootObjects().isEmpty()) {
         std::fprintf(stderr, "Failed to load QML UI (no display, or missing Qt Quick runtime).\n");

@@ -30,10 +30,10 @@ RowLayout {
                             var e = root.logModel.get(i)
                             out += e.ts + " " + e.kind.toUpperCase() + "  " + e.msg + "\n"
                         }
-                        cam.copyToClipboard(out)
+                        cam.systemVM.copyToClipboard(out)
                     }
                 }
-                ActionButton { text: "Rescan"; variant: "ghost"; onClicked: cam.rescan() }
+                ActionButton { text: "Rescan"; variant: "ghost"; onClicked: cam.connectionVM.rescan() }
             }
             LogView {
                 Layout.fillWidth: true
@@ -52,20 +52,20 @@ RowLayout {
             anchors.margins: 14
             spacing: 6
             SectionLabel { text: "Status" }
-            KeyValue { key: "product"; value: cam.connected ? cam.product : "—"; unknown: !cam.connected }
-            KeyValue { key: "SN"; value: cam.connected ? cam.sn : "—"; unknown: !cam.connected }
-            KeyValue { key: "firmware"; value: cam.connected ? cam.firmware : "—"; unknown: !cam.connected }
-            KeyValue { key: "mode"; value: cam.connected ? cam.mode : "—"; unknown: !cam.connected }
+            KeyValue { key: "product"; value: cam.connectionVM.connected ? cam.connectionVM.modelName : "—"; unknown: !cam.connectionVM.connected }
+            KeyValue { key: "SN"; value: cam.connectionVM.connected ? cam.connectionVM.serialNumber : "—"; unknown: !cam.connectionVM.connected }
+            KeyValue { key: "firmware"; value: cam.connectionVM.connected ? cam.connectionVM.firmwareVersion : "—"; unknown: !cam.connectionVM.connected }
+            KeyValue { key: "mode"; value: cam.connectionVM.connected ? cam.connectionVM.connectionMode : "—"; unknown: !cam.connectionVM.connected }
             KeyValue {
                 key: "run state"
-                value: cam.connected ? (cam.runState === 1 ? "Active" : cam.runState === 2 ? "Sleep" : "Unknown") : "—"
-                valueColor: cam.runState === 1 ? Theme.live : cam.runState === 2 ? Theme.degraded : Theme.dimmer
-                unknown: !cam.connected
+                value: cam.connectionVM.connected ? (cam.connectionVM.runState === 1 ? "Active" : cam.connectionVM.runState === 2 ? "Sleep" : "Unknown") : "—"
+                valueColor: cam.connectionVM.runState === 1 ? Theme.live : cam.connectionVM.runState === 2 ? Theme.degraded : Theme.dimmer
+                unknown: !cam.connectionVM.connected
             }
-            KeyValue { key: "zoom"; value: cam.zoomValid ? cam.zoom.toFixed(2) + "x" : "—"; unknown: !cam.zoomValid }
-            KeyValue { key: "AI / track"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
-            KeyValue { key: "video fps"; value: (cam.connected && cam.fps > 0) ? cam.fps + " fps" : "—"; unknown: !(cam.connected && cam.fps > 0) }
-            KeyValue { key: "resolution"; value: cam.connected ? "not reported by SDK" : "—"; unknown: true }
+            KeyValue { key: "zoom"; value: cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x" : "—"; unknown: !cam.ptzVM.zoomValid }
+            KeyValue { key: "AI / track"; value: cam.connectionVM.connected ? (cam.trackingVM.aiTracking ? "Human tracking" : "Off") : "—"; unknown: !cam.connectionVM.connected }
+            KeyValue { key: "video fps"; value: (cam.connectionVM.connected && cam.systemVM.streamFps > 0) ? cam.systemVM.streamFps + " fps" : "—"; unknown: !(cam.connectionVM.connected && cam.systemVM.streamFps > 0) }
+            KeyValue { key: "resolution"; value: cam.connectionVM.connected ? "not reported by SDK" : "—"; unknown: true }
             Item { Layout.fillHeight: true }
         }
     }

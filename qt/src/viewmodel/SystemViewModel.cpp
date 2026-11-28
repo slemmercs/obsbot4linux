@@ -1,0 +1,158 @@
+#include "SystemViewModel.h"
+#include "../CameraWorker.h"
+#include "../service/EventBus.h"
+
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QMetaObject>
+#include <QTimer>
+
+namespace Obsbot {
+
+namespace {
+const struct { int secs; const char *label; } kAutoSleep[] = {
+    {0, "Device"}, {0, "Never"}, {120, "2 min"}, {300, "5 min"}, {600, "10 min"}, {1200, "20 min"},
+};
+constexpr int kPowerSettleDelayMs = 1200;
+} // namespace
+
+SystemViewModel::SystemViewModel(CameraWorker *worker, QObject *parent)
+    : QObject(parent),
+      m_worker(worker),
+      m_settings(Settings::load()) {
+    auto &bus = EventBus::instance();
+    connect(&bus, &EventBus::connectionStateChanged, this, &SystemViewModel::onConnectionStateChanged);
+    connect(&bus, &EventBus::telemetryReceived, this, &SystemViewModel::onTelemetryReceived);
+}
+
+void SystemViewModel::loadSettings(const AppSettings &s) {
+    m_settings = s;
+    emit sleepOnExitChanged();
+    emit autoSleepIndexChanged();
+    emit micSleepIndexChanged();
+    emit gestureLowTrafficChanged();
+}
+
+void SystemViewModel::persist() {
+    Settings::save(m_settings);
+    emit settingsSaved();
+}
+
+void SystemViewModel::setSleepOnExit(bool on) {
+    if (m_settings.sleepOnExit != on) {
+        m_settings.sleepOnExit = on;
+        persist();
+        emit sleepOnExitChanged();
+    }
+}
+
+void SystemViewModel::setAutoSleepIndex(int idx) {
+    if (idx < 0 || idx > 5 || idx == m_settings.autoSleepIdx) return;
+    m_settings.autoSleepIdx = idx;
+    persist();
+    emit autoSleepIndexChanged();
+
+    if (idx > 0 && m_connState == ConnectionState::Connected && m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetAutoSleep", Qt::QueuedConnection,
+                                  Q_ARG(int, kAutoSleep[idx].secs),
+                                  Q_ARG(QString, QString::fromLatin1(kAutoSleep[idx].label)));
+    } else if (idx == 0) {
+        emit logMessage(QStringLiteral("sys"), QStringLiteral("auto sleep: not managed by this app (camera keeps its current setting)"));
+    }
+}
+
+void SystemViewModel::setMicSleepIndex(int idx) {
+    if (idx < 0 || idx > 2 || idx == m_settings.micSleepIdx) return;
+    m_settings.micSleepIdx = idx;
+    persist();
+    emit micSleepIndexChanged();
+
+    if (idx > 0 && m_connState == ConnectionState::Connected && m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetMicSleep", Qt::QueuedConnection,
+                                  Q_ARG(bool, idx == 2));
+    } else if (idx == 0) {
+        emit logMessage(QStringLiteral("sys"), QStringLiteral("mic during sleep: not managed by this app (camera keeps its current setting)"));
+    }
+}
+
+void SystemViewModel::setGestureLowTraffic(bool on) {
+    if (m_settings.gestureLowTraffic != on) {
+        m_settings.gestureLowTraffic = on;
+        persist();
+        emit gestureLowTrafficChanged();
+
+        if (m_connState == ConnectionState::Connected && m_worker) {
+            QMetaObject::invokeMethod(m_worker, "setGestureFriendly", Qt::QueuedConnection,
+                                      Q_ARG(bool, on));
+        }
+    }
+}
+
+QString SystemViewModel::appVersion() const {
+#ifdef APP_VERSION
+    return QStringLiteral(APP_VERSION);
+#else
+    return QStringLiteral("dev");
+#endif
+}
+
+void SystemViewModel::copyToClipboard(const QString &text) {
+    if (auto *cb = QGuiApplication::clipboard()) {
+        cb->setText(text);
+        emit logMessage(QStringLiteral("sys"), QStringLiteral("log copied to clipboard (%1 chars)").arg(text.size()));
+    }
+}
+
+void SystemViewModel::applyPowerSettings(const QString &why) {
+    if (m_settings.autoSleepIdx <= 0 && m_settings.micSleepIdx <= 0) return;
+    if (m_connState != ConnectionState::Connected || m_runStatus == RunStatus::Asleep || !m_worker) return;
+
+    const int as = m_settings.autoSleepIdx;
+    if (as > 0 && as <= 5) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetAutoSleep", Qt::QueuedConnection,
+                                  Q_ARG(int, kAutoSleep[as].secs),
+                                  Q_ARG(QString, QString::fromLatin1(kAutoSleep[as].label)));
+    }
+    if (m_settings.micSleepIdx > 0) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetMicSleep", Qt::QueuedConnection,
+                                  Q_ARG(bool, m_settings.micSleepIdx == 2));
+    }
+    emit logMessage(QStringLiteral("sys"), QStringLiteral("power settings applied (%1)").arg(why));
+}
+
+void SystemViewModel::onConnectionStateChanged(ConnectionState state, const DeviceIdentity &identity) {
+    Q_UNUSED(identity);
+    const bool wasConnected = (m_connState == ConnectionState::Connected);
+    m_connState = state;
+    if (!wasConnected && m_connState == ConnectionState::Connected) {
+        QTimer::singleShot(kPowerSettleDelayMs, this, [this]() {
+            applyPowerSettings(QStringLiteral("connect"));
+        });
+    }
+}
+
+void SystemViewModel::onTelemetryReceived(const DeviceTelemetry &telem) {
+    const RunStatus prevRun = m_runStatus;
+    m_runStatus = telem.runState;
+
+    if (prevRun == RunStatus::Asleep && m_runStatus == RunStatus::Awake) {
+        QTimer::singleShot(kPowerSettleDelayMs, this, [this]() {
+            applyPowerSettings(QStringLiteral("wake"));
+        });
+    }
+
+    if (m_autoSleepDevice != telem.autoSleepSeconds) {
+        m_autoSleepDevice = telem.autoSleepSeconds;
+        emit autoSleepDeviceChanged();
+    }
+    if (m_micSleepDevice != telem.micDuringSleep) {
+        m_micSleepDevice = telem.micDuringSleep;
+        emit micSleepDeviceChanged();
+    }
+    if (m_streamFps != telem.streamFps) {
+        m_streamFps = telem.streamFps;
+        emit streamFpsChanged();
+    }
+}
+
+} // namespace Obsbot

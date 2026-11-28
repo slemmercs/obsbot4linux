@@ -61,6 +61,7 @@ qt_add_executable(obsbot4linux
     src/viewmodel/ImageTuningViewModel.cpp
     src/viewmodel/PresetViewModel.cpp
     src/viewmodel/PreviewViewModel.cpp
+    src/viewmodel/SystemViewModel.cpp
 )
 
 # Theme.qml is a singleton (pragma Singleton).
@@ -148,4 +149,12 @@ if(BUILD_TESTS)
     add_executable(preset_service_test tests/preset_service_test.cpp src/service/PresetService.cpp)
     target_link_libraries(preset_service_test PRIVATE Qt6::Core)
     add_test(NAME preset_service COMMAND preset_service_test)
+
+    add_executable(system_viewmodel_test tests/system_viewmodel_test.cpp src/viewmodel/SystemViewModel.cpp src/Settings.cpp src/service/EventBus.cpp)
+    target_link_libraries(system_viewmodel_test PRIVATE Qt6::Core Qt6::Gui)
+    add_test(NAME system_viewmodel COMMAND system_viewmodel_test)
+
+    add_executable(preview_viewmodel_test tests/preview_viewmodel_test.cpp src/viewmodel/PreviewViewModel.cpp src/PreviewEngine.cpp src/Settings.cpp src/hal/V4l2DeviceResolver.cpp)
+    target_link_libraries(preview_viewmodel_test PRIVATE Qt6::Core Qt6::Gui Qt6::Multimedia pthread)
+    add_test(NAME preview_viewmodel COMMAND preview_viewmodel_test)
 endif()

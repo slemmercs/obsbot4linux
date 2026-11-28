@@ -16,6 +16,7 @@ class ConnectionViewModel : public QObject {
     Q_PROPERTY(bool connected READ connected NOTIFY connectionStateChanged)
     Q_PROPERTY(bool discovering READ discovering NOTIFY connectionStateChanged)
     Q_PROPERTY(bool sleeping READ sleeping NOTIFY sleepingChanged)
+    Q_PROPERTY(int runState READ runState NOTIFY sleepingChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QString modelName READ modelName NOTIFY identityChanged)
     Q_PROPERTY(QString serialNumber READ serialNumber NOTIFY identityChanged)
@@ -34,6 +35,7 @@ public:
     bool connected() const { return m_state == ConnectionState::Connected; }
     bool discovering() const { return m_state == ConnectionState::Discovering; }
     bool sleeping() const { return m_runStatus == RunStatus::Asleep; }
+    int runState() const { return static_cast<int>(m_runStatus); }
     QString statusText() const { return m_statusText; }
 
     QString modelName() const { return m_identity.modelName; }

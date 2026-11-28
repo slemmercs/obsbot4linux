@@ -143,6 +143,21 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     connect(m_imageVM, &Obsbot::ImageTuningViewModel::exposureChanged, this, &CameraController::imageChanged);
     connect(m_imageVM, &Obsbot::ImageTuningViewModel::hdrChanged, this, &CameraController::imageChanged);
 
+    m_systemVM = new Obsbot::SystemViewModel(m_worker, this);
+    connect(m_systemVM, &Obsbot::SystemViewModel::logMessage, this, &CameraController::logLine);
+    connect(m_systemVM, &Obsbot::SystemViewModel::sleepOnExitChanged, this, &CameraController::settingsChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::autoSleepIndexChanged, this, &CameraController::settingsChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::micSleepIndexChanged, this, &CameraController::settingsChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::gestureLowTrafficChanged, this, &CameraController::settingsChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::autoSleepDeviceChanged, this, &CameraController::statusChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::micSleepDeviceChanged, this, &CameraController::statusChanged);
+    connect(m_systemVM, &Obsbot::SystemViewModel::streamFpsChanged, this, &CameraController::statusChanged);
+
+    m_previewVM = new Obsbot::PreviewViewModel(nullptr, this);
+    connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, &CameraController::logLine);
+    connect(m_previewVM, &Obsbot::PreviewViewModel::previewResIndexChanged, this, &CameraController::settingsChanged);
+    connect(m_previewVM, &Obsbot::PreviewViewModel::previewAutoStartChanged, this, &CameraController::settingsChanged);
+
     m_gesture = m_settings.gesture;   // restore last gesture intent
 
     connect(m_worker, &CameraWorker::logLine, this, &CameraController::logLine);
@@ -215,7 +230,14 @@ bool CameraController::capHdr() const {
     return m_caps ? m_caps->isSupported(Obsbot::ControlKey::HdrMode) : m_hdrSupport;
 }
 
+void CameraController::attachPreviewEngine(PreviewEngine *engine) {
+    if (m_previewVM) {
+        m_previewVM->attachEngine(engine);
+    }
+}
+
 QString CameraController::previewRes() const {
+    if (m_previewVM) return m_previewVM->previewRes();
     const int i = m_settings.previewResIndex;
     return (i >= 0 && i < kPreviewResCount) ? QString::fromLatin1(kPreviewRes[i].label)
                                             : QStringLiteral("—");
@@ -311,51 +333,25 @@ const struct { int secs; const char *label; } kAutoSleep[] = {
 } // namespace
 
 void CameraController::setAutoSleepIndex(int idx) {
+    if (m_systemVM) m_systemVM->setAutoSleepIndex(idx);
     if (idx < 0 || idx > 5 || idx == m_settings.autoSleepIdx) return;
     m_settings.autoSleepIdx = idx;
     persist();
     emit settingsChanged();
-    if (idx > 0 && connected())
-        QMetaObject::invokeMethod(m_worker, "cmdSetAutoSleep", Qt::QueuedConnection,
-                                  Q_ARG(int, kAutoSleep[idx].secs),
-                                  Q_ARG(QString, QString::fromLatin1(kAutoSleep[idx].label)));
-    else if (idx == 0)
-        emit logLine("sys", QStringLiteral("auto sleep: not managed by this app (camera keeps its CURRENT setting — nothing is restored)"));
 }
 
 void CameraController::setMicSleepIndex(int idx) {
+    if (m_systemVM) m_systemVM->setMicSleepIndex(idx);
     if (idx < 0 || idx > 2 || idx == m_settings.micSleepIdx) return;
     m_settings.micSleepIdx = idx;
     persist();
     emit settingsChanged();
-    if (idx > 0 && connected())
-        QMetaObject::invokeMethod(m_worker, "cmdSetMicSleep", Qt::QueuedConnection,
-                                  Q_ARG(bool, idx == 2));
-    else if (idx == 0)
-        emit logLine("sys", QStringLiteral("mic during sleep: not managed by this app (camera keeps its CURRENT setting — nothing is restored)"));
 }
 
-// Push the MANAGED power/sleep settings ("Device"=0 is never sent) to the
-// camera after the usual settle delay — the device ACKs-but-ignores config
-// sent too early after connect or while asleep. Called from a genuine connect
-// and from every Asleep→Awake edge (review finding #1: the connect-only leg
-// silently missed the launched-while-dozing case, the most common state for a
-// camera whose owner cares about mic-during-sleep).
 void CameraController::applyPowerSettings(const QString &why) {
-    if (m_settings.autoSleepIdx <= 0 && m_settings.micSleepIdx <= 0) return;
-    QTimer::singleShot(kAiReturnDelayMs, this, [this, why]() {
-        if (!connected()) return;
-        if (asleep()) return;   // the wake edge will call us again
-        const int as = m_settings.autoSleepIdx;
-        if (as > 0 && as <= 5)
-            QMetaObject::invokeMethod(m_worker, "cmdSetAutoSleep", Qt::QueuedConnection,
-                                      Q_ARG(int, kAutoSleep[as].secs),
-                                      Q_ARG(QString, QString::fromLatin1(kAutoSleep[as].label)));
-        if (m_settings.micSleepIdx > 0)
-            QMetaObject::invokeMethod(m_worker, "cmdSetMicSleep", Qt::QueuedConnection,
-                                      Q_ARG(bool, m_settings.micSleepIdx == 2));
-        emit logLine("sys", QStringLiteral("power settings re-applied (%1)").arg(why));
-    });
+    if (m_systemVM) {
+        m_systemVM->applyPowerSettings(why);
+    }
 }
 
 void CameraController::resetImageDefaults() {
@@ -382,17 +378,14 @@ void CameraController::setAiReturnPreset(int p) {
     emit settingsChanged();
 }
 void CameraController::setPreviewResIndex(int idx) {
+    if (m_previewVM) m_previewVM->setPreviewResIndex(idx);
     if (idx < 0 || idx >= kPreviewResCount || idx == m_settings.previewResIndex) return;
     m_settings.previewResIndex = idx;
     persist();
-    // The EMBEDDED preview restarts at the new mode via main.cpp syncing
-    // PreviewEngine off this signal.
     emit settingsChanged();
-    // The ffplay FALLBACK (if open) is reloaded here — it can't switch mid-stream.
-    if (m_previewProc)
-        launchPreview();
 }
 void CameraController::setSleepOnExit(bool on) {
+    if (m_systemVM) m_systemVM->setSleepOnExit(on);
     if (on == m_settings.sleepOnExit) return;
     m_settings.sleepOnExit = on;
     persist();
@@ -400,12 +393,11 @@ void CameraController::setSleepOnExit(bool on) {
 }
 
 void CameraController::setGestureLowTraffic(bool on) {
+    if (m_systemVM) m_systemVM->setGestureLowTraffic(on);
     if (on == m_settings.gestureLowTraffic) return;
     m_settings.gestureLowTraffic = on;
     persist();
     emit settingsChanged();
-    // Live-apply: if gesture control is currently on, switch the worker's
-    // cadence immediately (no need to re-toggle the gesture chip).
     if (connected())
         QMetaObject::invokeMethod(m_worker, "setGestureFriendly", Qt::QueuedConnection,
                                   Q_ARG(bool, m_gesture && on));
@@ -415,6 +407,7 @@ void CameraController::setGestureLowTraffic(bool on) {
 }
 
 void CameraController::setPreviewAutoStart(bool on) {
+    if (m_previewVM) m_previewVM->setPreviewAutoStart(on);
     if (on == m_settings.previewAutoStart) return;
     m_settings.previewAutoStart = on;
     persist();
@@ -578,63 +571,24 @@ void CameraController::rescan() {
 }
 
 void CameraController::launchPreview() {
-    // FALLBACK path: real frames in a SEPARATE ffplay window. Kept alongside the
-    // embedded preview (PreviewEngine) for boxes where QtMultimedia misbehaves.
-    // Occupies the UVC node — conflicts with the embedded preview and with
-    // browser/Meet/OBS camera use, exactly like any other capture client.
-    const QString obsbotNode = findObsbotCaptureDevice();
-    if (obsbotNode.isEmpty() || QStandardPaths::findExecutable("ffplay").isEmpty()) {
-        emit logLine("warn", QStringLiteral("preview: ffplay or OBSBOT video device not available"));
-        return;
+    if (m_previewVM) {
+        m_previewVM->launchFallback();
     }
-    stopPreview();   // kill any existing preview first (also used to reload on res change)
-
-    const int ri = (m_settings.previewResIndex >= 0 && m_settings.previewResIndex < kPreviewResCount)
-                       ? m_settings.previewResIndex : 0;
-    const PreviewRes &pr = kPreviewRes[ri];
-
-    // Run ffplay directly (not via a shell, not detached) so the process is a
-    // managed child we can terminate cleanly. -loglevel error silences the
-    // harmless per-frame MJPEG/swscaler warnings ("EOI missing", "deprecated
-    // pixel format") the camera's MJPEG stream produces.
-    m_previewProc = new QProcess(this);
-    connect(m_previewProc, &QProcess::finished, this, [this](int, QProcess::ExitStatus) {
-        if (m_previewProc) { m_previewProc->deleteLater(); m_previewProc = nullptr; }
-        emit logLine("sys", QStringLiteral("preview: ffplay closed"));
-    });
-    const QStringList args = {
-        "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer",
-        "-f", "v4l2", "-input_format", "mjpeg",
-        "-video_size", QStringLiteral("%1x%2").arg(pr.w).arg(pr.h),
-        "-framerate", QString::number(pr.fps),
-        "-window_title", QStringLiteral("OBSBOT preview (%1)").arg(QString::fromLatin1(pr.label)),
-        obsbotNode};
-    m_previewProc->start(QStringLiteral("ffplay"), args);
-    emit logLine("cmd", QStringLiteral("preview: launched ffplay at %1 (external window, fallback)")
-                            .arg(QString::fromLatin1(pr.label)));
 }
 
 void CameraController::copyToClipboard(const QString &text) {
-    if (auto *cb = QGuiApplication::clipboard()) {
+    if (m_systemVM) {
+        m_systemVM->copyToClipboard(text);
+    } else if (auto *cb = QGuiApplication::clipboard()) {
         cb->setText(text);
         emit logLine("sys", QStringLiteral("log copied to clipboard (%1 chars)").arg(text.size()));
     }
 }
 
 void CameraController::stopPreview() {
-    if (!m_previewProc) return;
-    QProcess *p = m_previewProc;
-    m_previewProc = nullptr;
-    disconnect(p, nullptr, this, nullptr);   // don't let the finished-lambda re-fire during teardown
-    p->terminate();
-    if (!p->waitForFinished(800)) {
-        p->kill();
-        // Wait for the kill to land too — callers may start the EMBEDDED
-        // preview immediately after this returns, and a still-dying ffplay
-        // would hold the UVC node and bounce it with "device busy".
-        p->waitForFinished(500);
+    if (m_previewVM) {
+        m_previewVM->stopFallback();
     }
-    p->deleteLater();
 }
 
 // ---------------------------------------------------------------------------

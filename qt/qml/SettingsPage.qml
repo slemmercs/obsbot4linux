@@ -38,10 +38,10 @@ Item {
                     }
                 }
                 ToggleChip {
-                    text: cam.previewAutoStart ? "On" : "Off"
+                    text: cam.previewVM.previewAutoStart ? "On" : "Off"
                     tone: Theme.live
-                    checked: cam.previewAutoStart
-                    onToggled: (c) => cam.previewAutoStart = c
+                    checked: cam.previewVM.previewAutoStart
+                    onToggled: (c) => cam.previewVM.previewAutoStart = c
                 }
             }
         }
@@ -116,10 +116,10 @@ Item {
                     }
                 }
                 ToggleChip {
-                    text: cam.sleepOnExit ? "On" : "Off"
+                    text: cam.systemVM.sleepOnExit ? "On" : "Off"
                     tone: Theme.degraded
-                    checked: cam.sleepOnExit
-                    onToggled: (c) => cam.sleepOnExit = c
+                    checked: cam.systemVM.sleepOnExit
+                    onToggled: (c) => cam.systemVM.sleepOnExit = c
                 }
             }
         }
@@ -144,8 +144,8 @@ Item {
                 Segmented {
                     Layout.alignment: Qt.AlignLeft
                     options: ["Device", "Never", "2 min", "5 min", "10 min", "20 min"]
-                    currentIndex: cam.autoSleepIndex
-                    onActivated: (i) => cam.autoSleepIndex = i
+                    currentIndex: cam.systemVM.autoSleepIndex
+                    onActivated: (i) => cam.systemVM.autoSleepIndex = i
                 }
                 // Live device readback — full-width row so it never squeezes
                 // against the selector (Rex's "fix the text" screenshot).
@@ -153,9 +153,9 @@ Item {
                     Layout.fillWidth: true
                     keyWidth: 118
                     key: "device reports"
-                    value: cam.autoSleepDevice > 0 ? ("sleeps after " + Math.round(cam.autoSleepDevice / 60) + " min")
-                         : cam.autoSleepDevice === 0 ? "never auto-sleeps" : "—"
-                    unknown: cam.autoSleepDevice < 0
+                    value: cam.systemVM.autoSleepDevice > 0 ? ("sleeps after " + Math.round(cam.systemVM.autoSleepDevice / 60) + " min")
+                         : cam.systemVM.autoSleepDevice === 0 ? "never auto-sleeps" : "—"
+                    unknown: cam.systemVM.autoSleepDevice < 0
                 }
             }
         }
@@ -180,16 +180,16 @@ Item {
                 Segmented {
                     Layout.alignment: Qt.AlignLeft
                     options: ["Device", "Muted", "On"]
-                    currentIndex: cam.micSleepIndex
-                    onActivated: (i) => cam.micSleepIndex = i
+                    currentIndex: cam.systemVM.micSleepIndex
+                    onActivated: (i) => cam.systemVM.micSleepIndex = i
                 }
                 KeyValue {
                     Layout.fillWidth: true
                     keyWidth: 118
                     key: "device reports"
-                    value: cam.micSleepDevice === 1 ? "mic on in sleep"
-                         : cam.micSleepDevice === 0 ? "mic muted in sleep" : "—"
-                    unknown: cam.micSleepDevice < 0
+                    value: cam.systemVM.micSleepDevice === 1 ? "mic on in sleep"
+                         : cam.systemVM.micSleepDevice === 0 ? "mic muted in sleep" : "—"
+                    unknown: cam.systemVM.micSleepDevice < 0
                 }
             }
         }
