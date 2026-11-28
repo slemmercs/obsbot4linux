@@ -17,8 +17,25 @@ PtzViewModel::PtzViewModel(CameraWorker *worker,
       m_caps(caps) {
     auto &bus = EventBus::instance();
     connect(&bus, &EventBus::telemetryReceived, this, &PtzViewModel::onTelemetryReceived);
+    connect(&bus, &EventBus::connectionStateChanged, this, [this](ConnectionState, const DeviceIdentity &) {
+        emit capabilitiesChanged();
+    });
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &PtzViewModel::capabilitiesChanged);
+        connect(m_caps, &CapabilityService::profileChanged, this, &PtzViewModel::capabilitiesChanged);
+    }
+    if (m_reconciler) {
+        connect(m_reconciler, &StateReconciler::stateChanged, this, [this](ControlKey key, const ReconcileSnapshot &snap) {
+            if (key == ControlKey::Zoom) {
+                const double z = (snap.status == IntentStatus::RolledBack)
+                                     ? snap.confirmedValue.toDouble()
+                                     : snap.displayValue.toDouble();
+                if (std::abs(m_zoom - z) > 0.01) {
+                    m_zoom = z;
+                    emit zoomChanged();
+                }
+            }
+        });
     }
 }
 
@@ -108,6 +125,11 @@ void PtzViewModel::stop() {
 }
 
 void PtzViewModel::setZoom(double delta, bool absolute, double absVal) {
+    if (m_reconciler) {
+        const double targetZoom = absolute ? absVal : std::clamp(m_zoom + delta, 1.0, 2.0);
+        m_reconciler->stageIntent(ControlKey::Zoom, targetZoom,
+                                 std::chrono::milliseconds(300), std::chrono::milliseconds(2000));
+    }
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
                                   Q_ARG(double, delta),

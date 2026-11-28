@@ -138,7 +138,7 @@ if(BUILD_TESTS)
     target_link_libraries(settings_roundtrip_test PRIVATE Qt6::Core)
     add_test(NAME settings_roundtrip COMMAND settings_roundtrip_test)
 
-    add_executable(state_reconciler_test tests/state_reconciler_test.cpp src/service/StateReconciler.cpp src/domain/DeviceProfileRegistry.cpp)
+    add_executable(state_reconciler_test tests/state_reconciler_test.cpp src/service/StateReconciler.cpp src/service/EventBus.cpp src/domain/DeviceProfileRegistry.cpp)
     target_link_libraries(state_reconciler_test PRIVATE Qt6::Core)
     add_test(NAME state_reconciler COMMAND state_reconciler_test)
 
@@ -146,7 +146,7 @@ if(BUILD_TESTS)
     target_link_libraries(mock_camera_device_test PRIVATE Qt6::Core)
     add_test(NAME mock_camera_device COMMAND mock_camera_device_test)
 
-    add_executable(preset_service_test tests/preset_service_test.cpp src/service/PresetService.cpp)
+    add_executable(preset_service_test tests/preset_service_test.cpp src/service/PresetService.cpp src/Settings.cpp src/service/EventBus.cpp)
     target_link_libraries(preset_service_test PRIVATE Qt6::Core)
     add_test(NAME preset_service COMMAND preset_service_test)
 
@@ -157,4 +157,8 @@ if(BUILD_TESTS)
     add_executable(preview_viewmodel_test tests/preview_viewmodel_test.cpp src/viewmodel/PreviewViewModel.cpp src/PreviewEngine.cpp src/Settings.cpp src/hal/V4l2DeviceResolver.cpp)
     target_link_libraries(preview_viewmodel_test PRIVATE Qt6::Core Qt6::Gui Qt6::Multimedia pthread)
     add_test(NAME preview_viewmodel COMMAND preview_viewmodel_test)
+
+    add_executable(tracking_viewmodel_test tests/tracking_viewmodel_test.cpp src/viewmodel/TrackingViewModel.cpp src/service/StateReconciler.cpp src/service/CapabilityService.cpp src/service/EventBus.cpp src/domain/DeviceProfileRegistry.cpp)
+    target_link_libraries(tracking_viewmodel_test PRIVATE Qt6::Core Qt6::Gui)
+    add_test(NAME tracking_viewmodel COMMAND tracking_viewmodel_test)
 endif()

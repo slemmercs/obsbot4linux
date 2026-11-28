@@ -31,25 +31,25 @@ RowLayout {
                 spacing: 8
                 ActionButton {
                     text: "Wake"; variant: "secondary"; action: "wake"
-                    enabled: cam.connected
-                    active: cam.connected && !cam.connectionVM.sleeping; tone: Theme.live
+                    enabled: cam.connectionVM.connected
+                    active: cam.connectionVM.connected && !cam.connectionVM.sleeping; tone: Theme.live
                     onClicked: cam.connectionVM.wake()
                 }
                 ActionButton {
                     text: "Sleep"; variant: "secondary"; action: "sleep"
-                    enabled: cam.connected
-                    active: cam.connected && cam.connectionVM.sleeping; tone: Theme.degraded
+                    enabled: cam.connectionVM.connected
+                    active: cam.connectionVM.connected && cam.connectionVM.sleeping; tone: Theme.degraded
                     onClicked: cam.connectionVM.sleep()
                 }
                 ActionButton {
                     text: "Center"; variant: "secondary"; action: "center"
-                    enabled: cam.connected
+                    enabled: cam.connectionVM.connected
                     onClicked: cam.ptzVM.center()
                 }
                 Item { Layout.fillWidth: true }
                 SectionLabel { text: "Zoom"; Layout.alignment: Qt.AlignVCenter }
                 Stepper {
-                    enabled: cam.connected
+                    enabled: cam.connectionVM.connected
                     valueText: cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x" : "—"
                     decAction: "zoom out"; incAction: "zoom in"
                     showReset: true
@@ -77,20 +77,20 @@ RowLayout {
                 anchors.margins: 14
                 spacing: 6
                 SectionLabel { text: "Status" }
-                KeyValue { key: "product"; value: cam.connected ? cam.product + " (enum " + cam.enumId + ")" : "—"; unknown: !cam.connected }
-                KeyValue { key: "SN"; value: cam.connected ? cam.sn : "—"; unknown: !cam.connected }
-                KeyValue { key: "firmware"; value: cam.connected ? cam.firmware : "—"; unknown: !cam.connected }
-                KeyValue { key: "mode"; value: cam.connected ? cam.mode : "—"; unknown: !cam.connected }
+                KeyValue { key: "product"; value: cam.connectionVM.connected ? cam.connectionVM.modelName + " (enum " + cam.connectionVM.enumId + ")" : "—"; unknown: !cam.connectionVM.connected }
+                KeyValue { key: "SN"; value: cam.connectionVM.connected ? cam.connectionVM.serialNumber : "—"; unknown: !cam.connectionVM.connected }
+                KeyValue { key: "firmware"; value: cam.connectionVM.connected ? cam.connectionVM.firmwareVersion : "—"; unknown: !cam.connectionVM.connected }
+                KeyValue { key: "mode"; value: cam.connectionVM.connected ? cam.connectionVM.connectionMode : "—"; unknown: !cam.connectionVM.connected }
                 KeyValue {
                     key: "run state"
-                    value: cam.connected ? (cam.runState === 1 ? "Active" : cam.runState === 2 ? "Sleep" : "Unknown") : "—"
-                    valueColor: cam.runState === 1 ? Theme.live : cam.runState === 2 ? Theme.degraded : Theme.dimmer
-                    unknown: !cam.connected
+                    value: cam.connectionVM.connected ? (cam.connectionVM.runState === 1 ? "Active" : cam.connectionVM.runState === 2 ? "Sleep" : "Unknown") : "—"
+                    valueColor: cam.connectionVM.runState === 1 ? Theme.live : cam.connectionVM.runState === 2 ? Theme.degraded : Theme.dimmer
+                    unknown: !cam.connectionVM.connected
                 }
                 KeyValue { key: "zoom"; value: cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x  (1.0–2.0)" : "—"; unknown: !cam.ptzVM.zoomValid }
-                KeyValue { key: "AI / track"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
-                KeyValue { key: "video fps"; value: (cam.connected && cam.fps > 0) ? cam.fps + " fps" : "—"; unknown: !(cam.connected && cam.fps > 0) }
-                KeyValue { key: "preview res"; value: cam.previewRes; valueColor: Theme.accentSoft }
+                KeyValue { key: "AI / track"; value: cam.connectionVM.connected ? cam.trackingVM.aiModeName : "—"; unknown: !cam.connectionVM.connected }
+                KeyValue { key: "video fps"; value: (cam.connectionVM.connected && cam.systemVM.streamFps > 0) ? cam.systemVM.streamFps + " fps" : "—"; unknown: !(cam.connectionVM.connected && cam.systemVM.streamFps > 0) }
+                KeyValue { key: "preview res"; value: cam.previewVM.previewRes; valueColor: Theme.accentSoft }
             }
         }
 
@@ -118,7 +118,7 @@ RowLayout {
                     spacing: Theme.s3
 
                     SectionLabel { text: "Controls" }
-                    PtzPad { Layout.alignment: Qt.AlignHCenter; enabled: cam.connected }
+                    PtzPad { Layout.alignment: Qt.AlignHCenter; enabled: cam.connectionVM.connected }
 
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
@@ -145,7 +145,7 @@ RowLayout {
                         SectionLabel { text: "FOV"; Layout.preferredWidth: 46 }
                         Segmented {
                             Layout.fillWidth: true
-                            enabled: cam.connected && cam.ptzVM.supportsFov
+                            enabled: cam.connectionVM.connected && cam.ptzVM.supportsFov
                             options: ["Wide", "Med", "Narrow"]
                             currentIndex: cam.ptzVM.fovIndex
                             onActivated: (i) => cam.ptzVM.fovIndex = i
@@ -157,16 +157,16 @@ RowLayout {
                         ToggleChip {
                             Layout.fillWidth: true
                             text: "AI Track"; tone: Theme.busy
-                            enabled: cam.connected && cam.trackingVM.supportsAiTracking
-                            busy: cam.aiPending
+                            enabled: cam.connectionVM.connected && cam.trackingVM.supportsAiTracking
+                            busy: cam.trackingVM.aiPending
                             checked: cam.trackingVM.aiTracking
                             onToggled: (c) => cam.trackingVM.aiTracking = c
                         }
                         ToggleChip {
                             Layout.fillWidth: true
                             text: "Face autofocus"; tone: Theme.live
-                            enabled: cam.connected && cam.trackingVM.supportsFaceFocus
-                            busy: cam.aiPending
+                            enabled: cam.connectionVM.connected && cam.trackingVM.supportsFaceFocus
+                            busy: cam.trackingVM.aiPending
                             checked: cam.trackingVM.faceFocus
                             onToggled: (c) => cam.trackingVM.faceFocus = c
                         }
@@ -177,7 +177,7 @@ RowLayout {
                         SectionLabel { text: "Framing"; Layout.preferredWidth: 46 }
                         Segmented {
                             Layout.fillWidth: true
-                            enabled: cam.connected && cam.trackingVM.supportsFraming
+                            enabled: cam.connectionVM.connected && cam.trackingVM.supportsFraming
                             options: ["Full", "Upper", "Close-up"]
                             currentIndex: cam.trackingVM.framingIndex
                             onActivated: (i) => cam.trackingVM.framingIndex = i
@@ -192,8 +192,8 @@ RowLayout {
                     Segmented {
                         Layout.fillWidth: true
                         options: ["1080p30", "1080p60", "720p60", "4K30"]
-                        currentIndex: cam.previewResIndex
-                        onActivated: (i) => cam.previewResIndex = i
+                        currentIndex: cam.previewVM.previewResIndex
+                        onActivated: (i) => cam.previewVM.previewResIndex = i
                     }
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
@@ -201,7 +201,7 @@ RowLayout {
                     // Quick preset recall. Save/rename/clear live on the Presets page.
                     SectionLabel { text: "Presets" }
                     Repeater {
-                        model: cam.presets
+                        model: cam.presetVM.presets
                         delegate: RowLayout {
                             required property var modelData
                             Layout.fillWidth: true
@@ -219,7 +219,7 @@ RowLayout {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
-                            ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connected && modelData.set; onClicked: cam.goPreset(modelData.index) }
+                            ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connectionVM.connected && modelData.set; onClicked: cam.presetVM.recallPreset(modelData.index) }
                         }
                     }
                 }

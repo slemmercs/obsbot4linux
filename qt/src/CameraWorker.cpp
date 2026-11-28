@@ -77,6 +77,10 @@ void CameraWorker::init() {
     m_pollTimer->setInterval(200);
     connect(m_pollTimer, &QTimer::timeout, this, &CameraWorker::pollTick);
 
+    connect(this, &CameraWorker::commandResult, this, [](const QString &action, bool ok, int rc, const QString &message) {
+        Obsbot::EventBus::instance().commandExecuted(Obsbot::CommandResultEvent{action, ok, rc, message});
+    });
+
     // Deadman stop: if no fresh velocity command arrives within this window
     // (e.g. the UI thread stalls, or the drag handler fails to deliver a stop),
     // halt the gimbal automatically. Restarted on every cmdGimbalVelocity call.
@@ -95,9 +99,9 @@ void CameraWorker::init() {
     m_statusDutyTimer = new QTimer(this);
     m_statusDutyTimer->setInterval(kStatusDutyMs);
     connect(m_statusDutyTimer, &QTimer::timeout, this, [this]() {
-        if (m_shuttingDown || !m_dev || m_quiet) return;
+        if (m_shuttingDown || !m_cameraDevice || m_quiet) return;
         m_awaitingDutyPush = true;
-        m_dev->enableDevStatusCallback(true);
+        m_cameraDevice->enableStatusCallback(true);
     });
 }
 
@@ -157,11 +161,11 @@ void CameraWorker::pollTick() {
         m_pollTimer->stop();
         emit logLine("warn", QStringLiteral("discovery: timeout after %1 ms — no device").arg(m_pollTimeoutMs));
         emit connectionResolved(false, {}, {}, {}, {}, -1);
+        Obsbot::EventBus::instance().connectionStateChanged(Obsbot::ConnectionState::Disconnected, {});
     }
 }
 
 void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
-    m_dev = d;
     m_cameraDevice = std::make_unique<Obsbot::ObsbotSdkBridge>(d);
     m_sn = QString::fromStdString(d->devSn());
 
@@ -172,7 +176,7 @@ void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
 
     // Subscribe to the periodic status push (~2–3 s) for run/AI/zoom state.
     d->setDevStatusCallbackFunc(&CameraWorker::sdkStatusTrampoline, this);
-    d->enableDevStatusCallback(true);
+    m_cameraDevice->enableStatusCallback(true);
 
     emit logLine("ok", QStringLiteral("connected: %1  (SN %2, fw %3, %4)")
                            .arg(product, m_sn, fw, mode));
@@ -214,11 +218,11 @@ void CameraWorker::sdkStatusTrampoline(void *param, const void *data) {
 }
 
 void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl, int voiceLang, int trackerSpeed) {
-    if (m_shuttingDown || !m_dev) return;
+    if (m_shuttingDown || !m_cameraDevice) return;
     // Gesture-friendly cadence: this push is the duty cycle's one shot — close
     // the window again so the control channel goes quiet for the recognizer.
     if (m_gestureFriendly) {
-        m_dev->enableDevStatusCallback(false);
+        m_cameraDevice->enableStatusCallback(false);
         m_awaitingDutyPush = false;
     }
     if (m_quiet) return;   // gesture diagnostic: no reads, no signals, no traffic
@@ -253,8 +257,8 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
 
     // Refresh real zoom from the getter (1.0–2.0). Runs on the worker thread,
     // serialized with commands — never on the SDK callback thread.
-    float z = 0.0f;
-    const bool zok = (m_dev->cameraGetZoomAbsoluteR(z) == RM_RET_OK);
+    double z = 0.0;
+    const bool zok = (m_cameraDevice->getZoom(z) == 0);
     const int normRun = runStateFromDev(runStatus);
     emit statusUpdate(normRun, aiMode, aiSubMode, z, zok);
     emit auxStatus(faceFocus != 0, hdr != 0, hdrSupport != 0, fps, sleepMicro, autoSleepSec);
@@ -288,16 +292,16 @@ void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
     if (m_shuttingDown) return;
     if (!plugged) {
         // Unplug. If it's our device (or we can no longer see any), drop it.
-        if (m_dev && (sn == m_sn || sn.isEmpty())) {
+        if (m_cameraDevice && (sn == m_sn || sn.isEmpty())) {
             emit logLine("warn", QStringLiteral("device unplugged (SN %1)").arg(m_sn));
-            if (m_dev) m_dev->enableDevStatusCallback(false);
-            m_dev.reset();
+            m_cameraDevice->enableStatusCallback(false);
             m_cameraDevice.reset();
             m_aiTracking = false;
             emit deviceLost(QStringLiteral("USB unplug"));
             Obsbot::EventBus::instance().deviceLost(QStringLiteral("USB unplug"));
+            Obsbot::EventBus::instance().connectionStateChanged(Obsbot::ConnectionState::Disconnected, {});
         }
-    } else if (!m_dev) {
+    } else if (!m_cameraDevice) {
         emit logLine("net", QStringLiteral("device plugged in (SN %1) — reconnecting").arg(sn));
         startDiscovery(m_pollTimeoutMs);
     }
@@ -307,7 +311,7 @@ void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
 // Command helpers
 // ---------------------------------------------------------------------------
 bool CameraWorker::requireDevice(const QString &action) {
-    if (m_dev) return true;
+    if (m_cameraDevice && m_cameraDevice->isConnected()) return true;
     emit commandResult(action, false, -1, QStringLiteral("no device connected"));
     emit logLine("warn", action + QStringLiteral(": no device connected"));
     return false;
@@ -324,9 +328,9 @@ bool CameraWorker::aiOwnsGimbal(const QString &action) {
 }
 
 void CameraWorker::refreshZoom() {
-    if (!m_dev) return;
-    float z = 0.0f;
-    const bool ok = (m_dev->cameraGetZoomAbsoluteR(z) == RM_RET_OK);
+    if (!m_cameraDevice) return;
+    double z = 0.0;
+    const bool ok = (m_cameraDevice->getZoom(z) == 0);
     emit zoomUpdate(z, ok);
 }
 
@@ -337,8 +341,8 @@ void CameraWorker::cmdWake() {
     const QString a = QStringLiteral("wake");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ wake"));
-    const int rc = m_dev->cameraSetDevRunStatusR(Device::DevStatusRun);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->wake();
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("awake") : QStringLiteral("failed"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("wake  rc=%1").arg(rc));
     statusPulse();   // wake edge must reach the UI now, not at the next duty tick
@@ -348,8 +352,8 @@ void CameraWorker::cmdSleep() {
     const QString a = QStringLiteral("sleep");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ sleep"));
-    const int rc = m_dev->cameraSetDevRunStatusR(Device::DevStatusSleep);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->sleep();
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("asleep") : QStringLiteral("failed"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("sleep  rc=%1").arg(rc));
     statusPulse();
@@ -360,8 +364,8 @@ void CameraWorker::cmdCenter() {
     if (!requireDevice(a)) return;
     if (aiOwnsGimbal(a)) return;                 // CODE_REVIEW #4
     emit logLine("cmd", QStringLiteral("→ center"));
-    const int rc = m_dev->gimbalRstPosR();       // bounded reset to home
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->gimbalReset();       // bounded reset to home
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("centered") : QStringLiteral("failed"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("center  rc=%1").arg(rc));
     statusPulse();   // refresh guard/UI state promptly in low-traffic mode
@@ -387,18 +391,18 @@ void CameraWorker::cmdNudge(int dir, double stepDeg, double speed) {
     const float spd = static_cast<float>(speed);
     emit logLine("cmd", QStringLiteral("→ %1 (%2°, spd %3)").arg(a).arg(step, 0, 'f', 0).arg(spd, 0, 'f', 0));
 
-    float xyz[3] = {0, 0, 0};   // roll, pitch, pan(yaw)
-    const int rc = m_dev->gimbalGetAttitudeInfoR(xyz);
-    if (rc != RM_RET_OK) {
+    Obsbot::GimbalAttitude att{};
+    const int rc = m_cameraDevice->getGimbalAttitude(att);
+    if (rc != 0) {
         emit commandResult(a, false, rc, QStringLiteral("read attitude failed"));
         emit logLine("warn", a + QStringLiteral(": read attitude failed rc=%1").arg(rc));
         return;
     }
-    const float pitch = xyz[1], yaw = xyz[2];
+    const float pitch = static_cast<float>(att.pitchDeg), yaw = static_cast<float>(att.yawDeg);
     const float np = clampf(pitch + pitchSign * step, kPitchMin, kPitchMax);
     const float ny = clampf(yaw + yawSign * step, kYawMin, kYawMax);
-    const int rc2 = m_dev->gimbalSetSpeedPositionR(0.0f, np, ny, 0.0f, spd, spd);
-    const bool ok = (rc2 == RM_RET_OK);
+    const int rc2 = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, spd, spd);
+    const bool ok = (rc2 == 0);
     emit commandResult(a, ok, rc2,
                        QStringLiteral("pitch %1→%2, yaw %3→%4")
                            .arg(pitch, 0, 'f', 1).arg(np, 0, 'f', 1)
@@ -414,26 +418,26 @@ void CameraWorker::cmdZoom(double delta, bool absolute, double absVal, const QSt
     if (!requireDevice(action)) return;
     emit logLine("cmd", QStringLiteral("→ %1").arg(action));
 
-    float cur = 1.0f;
-    const bool haveCur = (m_dev->cameraGetZoomAbsoluteR(cur) == RM_RET_OK);
+    double cur = 1.0;
+    const bool haveCur = (m_cameraDevice->getZoom(cur) == 0);
 
-    float target;
+    double target;
     if (absolute) {
         // CODE_REVIEW #10: the 1x reset must set 1.0 even if the getter fails —
         // the target is a constant and does not depend on the current reading.
-        target = static_cast<float>(absVal);
+        target = absVal;
     } else {
         if (!haveCur) {
             emit commandResult(action, false, -1, QStringLiteral("read zoom failed"));
             emit logLine("warn", action + QStringLiteral(": read zoom failed"));
             return;
         }
-        target = cur + static_cast<float>(delta);
+        target = cur + delta;
     }
-    target = clampf(target, 1.0f, 2.0f);
+    target = clampf(static_cast<float>(target), 1.0f, 2.0f);
 
-    const int rc = m_dev->cameraSetZoomAbsoluteR(target);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setZoom(target);
+    const bool ok = (rc == 0);
 
     // Re-read the ACTUAL zoom after the command so the UI never sticks (Rex #6).
     refreshZoom();
@@ -449,8 +453,8 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
     const QString a = QStringLiteral("fov");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ fov %1").arg(label));
-    const int rc = m_dev->cameraSetFovU(static_cast<Device::FovType>(fovType));
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setFov(fovType);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, label);
     emit logLine(ok ? "ok" : "warn", QStringLiteral("fov %1  rc=%2").arg(label).arg(rc));
     statusPulse();
@@ -459,19 +463,12 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
 void CameraWorker::cmdSetAi(int mode, int subMode, const QString &action) {
     if (!requireDevice(action)) return;
     emit logLine("cmd", QStringLiteral("→ %1").arg(action));
-    // For Human tracking, subMode is the AiSubModeType framing (Normal/Upper/Close-up).
-    const int rc = m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
-    if (mode == Device::AiWorkModeHuman) {
-        Device::DevTargetZoomType zt = Device::DevTargetZoomTypeFullBody;
-        if (subMode == 1) zt = Device::DevTargetZoomTypeHalfBody;
-        else if (subMode == 2) zt = Device::DevTargetZoomTypeCloseUp;
-        m_dev->aiSetTargetZoomTypeR(zt);
-    }
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setAiMode(static_cast<Obsbot::AiTrackingMode>(mode), subMode);
+    const bool ok = (rc == 0);
     if (ok) {
-        m_aiTracking = (mode != Device::AiWorkModeNone);   // optimistic; status push confirms
+        m_aiTracking = (mode != 0);   // optimistic; status push confirms
         // Open the matching one-shot stale-push grace window (see onSdkStatus).
-        if (mode == Device::AiWorkModeNone) {
+        if (mode == 0) {
             m_aiOffGrace.start();
             m_aiOnGrace.invalidate();
         } else {
@@ -489,8 +486,8 @@ void CameraWorker::cmdSetFace(bool on) {
     const QString a = QStringLiteral("face focus");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ face focus %1").arg(on ? "on" : "off"));
-    const int rc = m_dev->cameraSetFaceFocusR(on);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setFaceFocus(on);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("face focus %1  rc=%2").arg(on ? "on" : "off").arg(rc));
 }
@@ -499,79 +496,10 @@ void CameraWorker::cmdSetGesture(bool on, bool lowTraffic) {
     const QString a = QStringLiteral("gesture");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ gesture %1").arg(on ? "on" : "off"));
-    // The Tiny 3 answers the "tail2 and later" DevGestureParaType API (master
-    // switch + target-select), so both are set here. BUT the legacy
-    // aiSetGestureCtrlIndividualR is ALSO driven unconditionally: it was the
-    // ONLY call sent in v0.1.0–v0.2.5 — the era when gesture actually worked
-    // on this device (flaky but real) — and v0.2.6 demoted it to a fallback
-    // that never fired (the para calls return OK). If the recognizer reads
-    // the legacy config store, that starved it. The device may keep TWO
-    // stores — write both, read both back, every time.
-    int rc = m_dev->aiSetGestureParaR(Device::DevGestureParaTypeGesture, on);
-    const int rcSel = m_dev->aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, on);
-    const int rcLegacy = m_dev->aiSetGestureCtrlIndividualR(0, on);
-    // Also drive the legacy ZOOM (1) and DYNAMIC-ZOOM (2) switches: the round-7
-    // readbacks showed the legacy store at dynamic_zoom=0 while the para store
-    // said on — because this app had only ever written legacy type 0. The
-    // quiet-test proved the autonomous path follows the LEGACY store, so the
-    // L-form zoom gesture needs these two flipped here as well.
-    m_dev->aiSetGestureCtrlIndividualR(1, on);
-    m_dev->aiSetGestureCtrlIndividualR(2, on);
-    // Honest readback of the WHOLE gesture parameter table — rc=0 alone proved
-    // meaningless for gesture on this device, and the flaky history (works in
-    // some sessions, not others, same code) means we need to SEE the full
-    // device-side state every time, not just the two switches we set.
-    static const char *kParaNames[] = {"function", "target-select", "zoom",
-                                       "dynamic-zoom", "record", "snapshot",
-                                       "rolling", "mirror"};
-    bool paraFn = false, paraTarget = false;
-    bool paraFnOk = false, paraTargetOk = false;
-    QStringList parts;
-    for (int t = Device::DevGestureParaTypeGesture; t <= Device::DevGestureParaTypeMirror; ++t) {
-        bool v = false;
-        if (m_dev->aiGetGestureParaR(static_cast<Device::DevGestureParaType>(t), v) == RM_RET_OK) {
-            parts << QStringLiteral("%1=%2").arg(kParaNames[t], v ? "on" : "off");
-            if (t == Device::DevGestureParaTypeGesture) { paraFn = v; paraFnOk = true; }
-            if (t == Device::DevGestureParaTypeTargetSelection) { paraTarget = v; paraTargetOk = true; }
-        }
-    }
-    float zf = 0.0f;
-    if (m_dev->aiGetGestureParaR(Device::DevGestureParaTypeZoomFactor, zf) == RM_RET_OK)
-        parts << QStringLiteral("zoom-factor=%1").arg(double(zf));
-    if (!parts.isEmpty())
-        emit logLine("sys", QStringLiteral("gesture readback: %1").arg(parts.join(QStringLiteral(", "))));
-    // Legacy store readback (AiStatus) — if this ever disagrees with the para
-    // table above, the two-store theory is confirmed and we know which store
-    // the recognizer actually honors.
-    Device::AiStatus ai{};
-    const bool legacyReadable = (m_dev->aiGetAiStatusR(&ai) == RM_RET_OK);
-    if (legacyReadable)
-        emit logLine("sys", QStringLiteral("gesture legacy store: target=%1, zoom=%2, dynamic-zoom=%3, mirror=%4, zoom-factor=%5")
-                                .arg(ai.gesture_target ? "on" : "off",
-                                     ai.gesture_zoom ? "on" : "off",
-                                     ai.gesture_dynamic_zoom ? "on" : "off",
-                                     ai.gesture_mirror ? "on" : "off")
-                                .arg(double(ai.gesture_zoom_factor)));
-    else
-        emit logLine("sys", QStringLiteral("gesture legacy store: not readable on this device"));
-    // Success = the DEVICE says the state matches the intent (review finding:
-    // OR-ing the three write rcs confirmed the chip ON even when the master
-    // switch write failed). Readback is the ground truth; the raw rcs are the
-    // fallback only when nothing is readable.
-    const bool paraMatch = paraFnOk && paraTargetOk && (paraFn == on) && (paraTarget == on);
-    const bool legacyMatch = legacyReadable && (ai.gesture_target == on);
-    const bool ok = (paraFnOk || paraTargetOk || legacyReadable)
-                        ? (paraMatch || legacyMatch)
-                        : (rc == RM_RET_OK || rcSel == RM_RET_OK || rcLegacy == RM_RET_OK);
+    const int rc = m_cameraDevice->setGestureControl(on);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
-    emit logLine(ok ? "ok" : "warn",
-                 QStringLiteral("gesture %1  rc=%2/%3 (para fn/target), rc=%4 (legacy)%5")
-                     .arg(on ? "on" : "off").arg(rc).arg(rcSel).arg(rcLegacy)
-                     .arg(ok ? QString() : QStringLiteral(" — device state does NOT match")));
-    // Recognizer-suppression mitigation (hardware-confirmed by the quiet-test):
-    // OPT-IN low-traffic status cadence while gesture is on. Gated on the user
-    // setting so default behavior stays unchanged (Rex: keep it toggleable to
-    // A/B test across firmware updates). Gesture off always restores normal.
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("gesture %1  rc=%2").arg(on ? "on" : "off").arg(rc));
     if (ok)
         setGestureFriendly(on && lowTraffic);
 }
@@ -580,9 +508,8 @@ void CameraWorker::cmdSetHdr(bool on) {
     const QString a = QStringLiteral("hdr");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ hdr %1").arg(on ? "on" : "off"));
-    // DevWdrMode: None(0)=off, Dol2TO1(1)=HDR on.
-    const int rc = m_dev->cameraSetWdrR(on ? 1 : 0);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setHdr(on);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("hdr %1  rc=%2").arg(on ? "on" : "off").arg(rc));
 }
@@ -591,9 +518,8 @@ void CameraWorker::cmdSetAutoSleep(int seconds, const QString &label) {
     const QString a = QStringLiteral("auto sleep");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ auto sleep: %1").arg(label));
-    // <=0 disables automatic sleep entirely (SDK: "negative value or 0").
-    const int rc = m_dev->cameraSetSuspendTimeU(seconds);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setAutoSleepTimer(seconds);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, label);
     emit logLine(ok ? "ok" : "warn", QStringLiteral("auto sleep %1  rc=%2%3")
                                          .arg(label).arg(rc)
@@ -606,11 +532,9 @@ void CameraWorker::cmdSetMicSleep(bool on) {
     const QString a = QStringLiteral("mic in sleep");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ mic during sleep: %1").arg(on ? "on" : "muted"));
-    const int rc = m_dev->cameraSetMicrophoneDuringSleepU(on ? 1 : 0);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setMicDuringSleep(on);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("muted"));
-    // The status push's sleep_micro field is the honest readback — watch the
-    // "device reports" line on the Presets page / next status refresh.
     emit logLine(ok ? "ok" : "warn", QStringLiteral("mic during sleep %1  rc=%2%3")
                                          .arg(on ? "on" : "muted").arg(rc)
                                          .arg(ok ? QString()
@@ -621,16 +545,8 @@ void CameraWorker::cmdSetMicSleep(bool on) {
 void CameraWorker::cmdSetImage(const QString &param, int value) {
     if (!requireDevice(param)) return;
     const int v = value < 0 ? 0 : (value > 100 ? 100 : value);   // SDK range 0–100
-    int rc = RM_RET_ERR;
-    if (m_cameraDevice) {
-        rc = m_cameraDevice->setImageParam(param, v);
-    } else if (m_dev) {
-        if (param == QLatin1String("brightness"))      rc = m_dev->cameraSetImageBrightnessR(v);
-        else if (param == QLatin1String("contrast"))   rc = m_dev->cameraSetImageContrastR(v);
-        else if (param == QLatin1String("saturation")) rc = m_dev->cameraSetImageSaturationR(v);
-        else if (param == QLatin1String("sharpness"))  rc = m_dev->cameraSetImageSharpR(v);
-    }
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setImageParam(param, v);
+    const bool ok = (rc == 0);
     emit commandResult(param, ok, rc, QString::number(v));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1 = %2  rc=%3").arg(param).arg(v).arg(rc));
     if (ok) {
@@ -647,17 +563,11 @@ void CameraWorker::cmdSetImage(const QString &param, int value) {
 void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
     const QString a = QStringLiteral("white balance");
     if (!requireDevice(a)) return;
-    const auto wbType = (mode == 0) ? Device::DevWhiteBalanceAuto : Device::DevWhiteBalanceManual;
     emit logLine("cmd", QStringLiteral("→ white balance %1 (%2K)")
                             .arg(mode == 0 ? "auto" : "manual")
                             .arg(tempK));
-    int rc = RM_RET_ERR;
-    if (m_cameraDevice) {
-        rc = m_cameraDevice->setWhiteBalance(mode == 0 ? Obsbot::WhiteBalanceMode::Auto : Obsbot::WhiteBalanceMode::Manual, tempK);
-    } else if (m_dev) {
-        rc = m_dev->cameraSetWhiteBalanceR(wbType, tempK);
-    }
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setWhiteBalance(mode == 0 ? Obsbot::WhiteBalanceMode::Auto : Obsbot::WhiteBalanceMode::Manual, tempK);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("white balance %1  rc=%2").arg(mode == 0 ? "auto" : "manual").arg(rc));
     if (ok) {
@@ -673,8 +583,8 @@ void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
 void CameraWorker::cmdSetExposureMode(int mode) {
     const QString a = QStringLiteral("exposure mode");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setExposureMode(mode) : (m_dev ? m_dev->cameraSetExposureModeR(mode) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setExposureMode(mode);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure mode %1  rc=%2").arg(mode).arg(rc));
 }
@@ -682,8 +592,8 @@ void CameraWorker::cmdSetExposureMode(int mode) {
 void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
     const QString a = QStringLiteral("exposure absolute");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setExposureAbsolute(shutterTime, autoEnabled) : (m_dev ? m_dev->cameraSetExposureAbsolute(shutterTime, autoEnabled) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setExposureAbsolute(shutterTime, autoEnabled);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure shutter=%1 auto=%2  rc=%3").arg(shutterTime).arg(autoEnabled).arg(rc));
     if (ok) {
@@ -700,8 +610,8 @@ void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
 void CameraWorker::cmdSetFaceAe(bool enabled) {
     const QString a = QStringLiteral("face ae");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setFaceAe(enabled) : (m_dev ? m_dev->cameraSetFaceAER(enabled ? 1 : 0) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setFaceAe(enabled);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("face ae %1  rc=%2").arg(enabled ? "on" : "off").arg(rc));
     if (ok) {
@@ -715,8 +625,8 @@ void CameraWorker::cmdSetFaceAe(bool enabled) {
 void CameraWorker::cmdSetTrackSpeed(int speedType) {
     const QString a = QStringLiteral("track speed");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setTrackSpeed(speedType) : (m_dev ? m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType)) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setTrackSpeed(speedType);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("track speed %1  rc=%2").arg(speedType).arg(rc));
     if (ok) {
@@ -731,8 +641,8 @@ void CameraWorker::cmdSetTrackSpeed(int speedType) {
 void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
     const QString a = QStringLiteral("voice control state");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setVoiceControlState(cmd, state) : (m_dev ? m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setVoiceControlState(cmd, state);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice cmd %1 state %2  rc=%3").arg(cmd).arg(state).arg(rc));
 }
@@ -740,8 +650,8 @@ void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
 void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
     const QString a = QStringLiteral("voice control lang");
     if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice ? m_cameraDevice->setVoiceControlLanguage(lang) : (m_dev ? m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlLanguage, lang) : -1);
-    const bool ok = (rc == RM_RET_OK);
+    const int rc = m_cameraDevice->setVoiceControlLanguage(lang);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice lang %1  rc=%2").arg(lang == 1 ? "English" : "Chinese").arg(rc));
     if (ok) {
@@ -753,12 +663,9 @@ void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
 }
 
 void CameraWorker::cmdReadImageParams() {
-    if (!m_dev) return;
+    if (!m_cameraDevice) return;
     int b = 50, c = 50, s = 50, sh = 50;
-    m_dev->cameraGetImageBrightnessR(b);
-    m_dev->cameraGetImageContrastR(c);
-    m_dev->cameraGetImageSaturationR(s);
-    m_dev->cameraGetImageSharpR(sh);
+    m_cameraDevice->getImageParams(b, c, s, sh);
     emit imageParams(b, c, s, sh);
 
     Obsbot::DeviceTelemetry telem;
@@ -767,18 +674,18 @@ void CameraWorker::cmdReadImageParams() {
     telem.saturation = s;
     telem.sharpness = sh;
 
-    Device::DevWhiteBalanceType wb_type = Device::DevWhiteBalanceAuto;
-    int32_t wb_param = 5000;
-    if (m_dev->cameraGetWhiteBalanceR(wb_type, wb_param) == RM_RET_OK) {
-        const int wbMode = (wb_type == Device::DevWhiteBalanceAuto ? 0 : 1);
-        emit whiteBalanceParams(wbMode, wb_param);
-        telem.wbMode = wbMode;
-        telem.wbTemp = wb_param;
+    Obsbot::WhiteBalanceMode wbMode = Obsbot::WhiteBalanceMode::Auto;
+    int tempK = 5000;
+    if (m_cameraDevice->getWhiteBalance(wbMode, tempK) == 0) {
+        const int modeInt = (wbMode == Obsbot::WhiteBalanceMode::Auto ? 0 : 1);
+        emit whiteBalanceParams(modeInt, tempK);
+        telem.wbMode = modeInt;
+        telem.wbTemp = tempK;
     }
 
-    int32_t shutter = 33;
+    int shutter = 33;
     bool autoExp = true;
-    if (m_dev->cameraGetExposureAbsolute(shutter, autoExp) == RM_RET_OK) {
+    if (m_cameraDevice->getExposureAbsolute(shutter, autoExp) == 0) {
         emit exposureStatus(autoExp ? 2 : 1, shutter, autoExp, true);
         telem.exposureValid = true;
         telem.exposureAuto = autoExp;
@@ -792,18 +699,28 @@ void CameraWorker::cmdPresetCapture(int idx) {
     const QString a = QStringLiteral("preset %1 save").arg(idx + 1);
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
-    float xyz[3] = {0, 0, 0};
-    if (m_dev->gimbalGetAttitudeInfoR(xyz) != RM_RET_OK) {
+    Obsbot::GimbalAttitude att{};
+    if (m_cameraDevice->getGimbalAttitude(att) != 0) {
         emit commandResult(a, false, -1, QStringLiteral("read attitude failed"));
         emit logLine("warn", a + QStringLiteral(": read attitude failed"));
         return;
     }
-    float z = 1.0f;
-    m_dev->cameraGetZoomAbsoluteR(z);   // best-effort; falls back to 1.0
+    double z = 1.0;
+    m_cameraDevice->getZoom(z);   // best-effort; falls back to 1.0
+
+    // Try saving to hardware on-device memory as well
+    const QString presetName = QStringLiteral("Preset %1").arg(idx + 1);
+    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, att.pitchDeg, att.yawDeg, z, presetName);
+    if (hwRc == 0) {
+        emit logLine("ok", QStringLiteral("preset %1: saved to camera hardware memory").arg(idx + 1));
+    } else {
+        emit logLine("sys", QStringLiteral("preset %1: hardware save rc=%2 (stored in local app profile)").arg(idx + 1).arg(hwRc));
+    }
+
     // fov = -1 → CameraController fills in its current FOV index.
-    emit presetCaptured(idx, xyz[1], xyz[2], z, -1);
+    emit presetCaptured(idx, att.pitchDeg, att.yawDeg, z, -1);
     emit commandResult(a, true, 0, QStringLiteral("captured pitch %1, yaw %2, %3x")
-                                       .arg(xyz[1], 0, 'f', 1).arg(xyz[2], 0, 'f', 1).arg(z, 0, 'f', 2));
+                                       .arg(att.pitchDeg, 0, 'f', 1).arg(att.yawDeg, 0, 'f', 1).arg(z, 0, 'f', 2));
     emit logLine("ok", a + QStringLiteral(": captured"));
 }
 
@@ -814,14 +731,13 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
     const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
     const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
-    const int rc = m_dev->gimbalSetSpeedPositionR(0.0f, np, ny, 0.0f,
-                                                  static_cast<float>(speed), static_cast<float>(speed));
-    if (fov >= Device::FovType86 && fov <= Device::FovType65)   // never cast junk into the enum
-        m_dev->cameraSetFovU(static_cast<Device::FovType>(fov));
+    const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
+    if (fov >= 0)
+        m_cameraDevice->setFov(fov);
     const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
-    m_dev->cameraSetZoomAbsoluteR(tz);
+    m_cameraDevice->setZoom(tz);
     refreshZoom();
-    const bool ok = (rc == RM_RET_OK);
+    const bool ok = (rc == 0);
     emit commandResult(a, ok, rc,
                        QStringLiteral("pitch %1, yaw %2, %3x").arg(np, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(tz, 0, 'f', 2));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(a).arg(rc));
@@ -832,7 +748,7 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 // PTZ velocity (hold-to-move) — see the header doc for the four safety stops.
 // ---------------------------------------------------------------------------
 void CameraWorker::cmdGimbalVelocity(double pitchSpeed, double yawSpeed) {
-    if (!m_dev) return;   // silent: this is called on a repeating timer while dragging
+    if (!m_cameraDevice) return;   // silent: this is called on a repeating timer while dragging
     if (m_aiTracking) {
         // stop-on-(AI-owns-gimbal): honest, but only log once per drag, not per tick.
         if (!m_velocityBlockedLogged) {
@@ -843,11 +759,11 @@ void CameraWorker::cmdGimbalVelocity(double pitchSpeed, double yawSpeed) {
     }
     m_velocityBlockedLogged = false;
 
-    const int rc = m_dev->gimbalSpeedCtrlR(pitchSpeed, yawSpeed, 0.0);
-    if (rc != RM_RET_OK) {
+    const int rc = m_cameraDevice->gimbalSpeedCtrl(pitchSpeed, yawSpeed);
+    if (rc != 0) {
         // stop-on-error: never keep sending velocity after a rejected command.
         emit logLine("warn", QStringLiteral("ptz velocity: rc=%1 — stopping").arg(rc));
-        m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
+        m_cameraDevice->gimbalStop();
         m_velocityActive = false;
         m_velocityWatchdog->stop();
         return;
@@ -863,17 +779,17 @@ void CameraWorker::cmdGimbalStop() {
     m_velocityWatchdog->stop();
     if (!m_velocityActive) return;   // avoid redundant calls/log spam
     m_velocityActive = false;
-    if (m_dev) {
-        const int rc = m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
-        emit logLine(rc == RM_RET_OK ? "ok" : "warn", QStringLiteral("ptz velocity: stop rc=%1").arg(rc));
+    if (m_cameraDevice) {
+        const int rc = m_cameraDevice->gimbalStop();
+        emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("ptz velocity: stop rc=%1").arg(rc));
     }
     statusPulse();   // post-drag: refresh guard/UI state promptly in low-traffic mode
 }
 
 void CameraWorker::statusPulse() {
-    if (m_gestureFriendly && m_dev && !m_quiet && !m_shuttingDown) {
+    if (m_gestureFriendly && m_cameraDevice && !m_quiet && !m_shuttingDown) {
         m_awaitingDutyPush = true;
-        m_dev->enableDevStatusCallback(true);   // onSdkStatus closes the window
+        m_cameraDevice->enableStatusCallback(true);   // onSdkStatus closes the window
     }
 }
 
@@ -883,7 +799,7 @@ void CameraWorker::setGestureFriendly(bool on) {
     if (on) {
         // Close the always-on push now; the duty timer reopens it briefly every
         // kStatusDutyMs (and any user command still refreshes state as usual).
-        if (m_dev && !m_quiet) m_dev->enableDevStatusCallback(false);
+        if (m_cameraDevice && !m_quiet) m_cameraDevice->enableStatusCallback(false);
         m_statusDutyTimer->start();
         emit logLine("sys", QStringLiteral(
             "gesture low-traffic mode ACTIVE — status refresh slowed to one per %1 s "
@@ -892,7 +808,7 @@ void CameraWorker::setGestureFriendly(bool on) {
     } else {
         m_statusDutyTimer->stop();
         m_awaitingDutyPush = false;
-        if (m_dev && !m_quiet) m_dev->enableDevStatusCallback(true);
+        if (m_cameraDevice && !m_quiet) m_cameraDevice->enableStatusCallback(true);
         emit logLine("sys", QStringLiteral("status refresh back to normal cadence"));
     }
 }
@@ -902,7 +818,7 @@ void CameraWorker::cmdQuietMode(int seconds) {
     if (!requireDevice(a)) return;
     if (m_quiet) { emit logLine("warn", QStringLiteral("quiet test already running")); return; }
     m_quiet = true;
-    m_dev->enableDevStatusCallback(false);   // stop the push; onSdkStatus also gates
+    m_cameraDevice->enableStatusCallback(false);   // stop the push; onSdkStatus also gates
     emit logLine("cmd", QStringLiteral(
         "quiet test: ALL periodic SDK traffic paused for %1 s — try palm gestures NOW "
         "(status/zoom display will freeze meanwhile)").arg(seconds));
@@ -910,8 +826,8 @@ void CameraWorker::cmdQuietMode(int seconds) {
         m_quiet = false;
         // Resume to the cadence that matches the current mode: gesture-friendly
         // stays quiet (its duty timer reopens the window), normal re-enables.
-        if (!m_shuttingDown && m_dev && !m_gestureFriendly)
-            m_dev->enableDevStatusCallback(true);
+        if (!m_shuttingDown && m_cameraDevice && !m_gestureFriendly)
+            m_cameraDevice->enableStatusCallback(true);
         emit logLine("sys", QStringLiteral("quiet test: over — status traffic resumed"));
     });
 }
@@ -923,13 +839,12 @@ void CameraWorker::shutdown() {
     m_shuttingDown = true;
     if (m_pollTimer) m_pollTimer->stop();
     if (m_statusDutyTimer) m_statusDutyTimer->stop();
-    if (m_velocityActive && m_dev) m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);   // stop any in-flight motion
+    if (m_velocityActive && m_cameraDevice) m_cameraDevice->gimbalStop();   // stop any in-flight motion
     if (m_velocityWatchdog) m_velocityWatchdog->stop();
-    if (m_dev) {
+    if (m_cameraDevice) {
         // Disable the status push BEFORE dropping the device so no further
         // sdkStatusTrampoline fires against state we are tearing down.
-        m_dev->enableDevStatusCallback(false);
-        m_dev.reset();
+        m_cameraDevice->enableStatusCallback(false);
         m_cameraDevice.reset();
     }
     // Stop the SDK's discovery task and drop the plug/unplug callback.

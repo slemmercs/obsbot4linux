@@ -59,6 +59,10 @@ void MockCameraDevice::setDisconnectCallback(DisconnectCallback cb) {
     m_disconnectCb = std::move(cb);
 }
 
+void MockCameraDevice::enableStatusCallback(bool enable) {
+    Q_UNUSED(enable);
+}
+
 int MockCameraDevice::wake() {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_runStatus = RunStatus::Awake;
@@ -202,10 +206,26 @@ int MockCameraDevice::setImageParam(const QString &param, int value) {
     return 0;
 }
 
+int MockCameraDevice::getImageParams(int &brightness, int &contrast, int &saturation, int &sharpness) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    brightness = 50;
+    contrast = 50;
+    saturation = 50;
+    sharpness = 50;
+    return 0;
+}
+
 int MockCameraDevice::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_wbMode = mode;
     m_wbTempK = tempKelvin;
+    return 0;
+}
+
+int MockCameraDevice::getWhiteBalance(WhiteBalanceMode &mode, int &tempKelvin) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    mode = m_wbMode;
+    tempKelvin = m_wbTempK;
     return 0;
 }
 
@@ -245,9 +265,13 @@ int MockCameraDevice::getHdr(bool &on) {
     return 0;
 }
 
-int MockCameraDevice::saveHardwarePreset(int index) {
+int MockCameraDevice::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, const QString &name) {
+    Q_UNUSED(name);
     if (m_failNext) { m_failNext = false; return m_failRc; }
-    m_hwPresets[index] = {m_attitude, m_zoomRatio};
+    GimbalAttitude att{};
+    att.pitchDeg = pitchDeg;
+    att.yawDeg = yawDeg;
+    m_hwPresets[index] = {att, zoomRatio};
     return 0;
 }
 

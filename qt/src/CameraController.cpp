@@ -1,191 +1,159 @@
 #include "CameraController.h"
 #include "CameraWorker.h"
-#include "PreviewFormats.h"
-#include "domain/DeviceProfileRegistry.h"
-#include "hal/V4l2DeviceResolver.h"
 #include "service/CapabilityService.h"
 #include "service/PresetService.h"
 #include "service/StateReconciler.h"
 #include "viewmodel/ConnectionViewModel.h"
 #include "viewmodel/ImageTuningViewModel.h"
 #include "viewmodel/PresetViewModel.h"
+#include "viewmodel/PreviewViewModel.h"
 #include "viewmodel/PtzViewModel.h"
+#include "viewmodel/SystemViewModel.h"
 #include "viewmodel/TrackingViewModel.h"
 
-#include <QClipboard>
-#include <QDir>
-#include <QFileInfo>
-#include <QGuiApplication>
-#include <QProcess>
-#include <QStandardPaths>
-#include <QTimer>
-
-#include <algorithm>
-#include <fcntl.h>
-#include <linux/videodev2.h>
-#include <sys/ioctl.h>
-#include <unistd.h>
-
-namespace {
-// Mirror of the SDK's AiWorkModeType values we use (see dev.hpp:554). Kept as
-// local constants so this GUI-thread TU doesn't need the SDK headers.
-constexpr int kAiNone = 0;    // AiWorkModeNone
-constexpr int kAiHuman = 2;   // AiWorkModeHuman (single-person tracking)
-constexpr int kAiSwitching = 6;
-
-// Find the first V4L2 video capture node whose card name contains "OBSBOT".
-QString findObsbotCaptureDevice() {
-    return Obsbot::V4l2DeviceResolver::findObsbotVideoDevice();
-}
-
-// NOTE: contains a UTF-8 degree sign — convert with fromUtf8, never fromLatin1
-// (fromLatin1 renders it as the "78Â°" mojibake Rex saw in the log).
-const char *kFovLabels[] = {"Wide 86°", "Medium 78°", "Narrow 65°"};
-// (Preview resolutions live in PreviewFormats.h — shared with PreviewEngine.)
-
-// Settle delay before the automatic "return to preset after AI off" move: the
-// gimbal keeps disengaging from AI for ~1 s after the off command is accepted,
-// and an immediate position move gets eaten or truncated.
-constexpr int kAiReturnDelayMs = 1500;
-// Window after a confirmed AI-Track ON in which a device-side drop back to None
-// is reported as "couldn't lock on" (the Tiny 3 accepts the command but silently
-// disengages when no person is in view). Longer than the gesture-mode status
-// duty period (15 s) so the hint can't miss just because the telltale push
-// arrived at the next duty tick (review finding).
-constexpr qint64 kAiDisengageHintMs = 20000;
-} // namespace
+#include <QMetaObject>
 
 CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_settings = Settings::load();
-    m_aiModeName = QStringLiteral("Off");
 
-    // ffplay fallback availability: ffplay present AND an OBSBOT video capture node exists.
-    // (The embedded preview has its own by-name device detection in PreviewEngine.)
-    m_previewAvailable = !QStandardPaths::findExecutable("ffplay").isEmpty()
-                         && !findObsbotCaptureDevice().isEmpty();
-
-    m_pendingTimer = new QTimer(this);
-    m_pendingTimer->setSingleShot(true);
-    m_pendingTimer->setInterval(4000);   // safety: never leave AI 'pending' stuck
-    connect(m_pendingTimer, &QTimer::timeout, this, [this]() {
-        m_aiInFlight = 0;
-        if (m_aiPending) { m_aiPending = false; emit aiChanged(); }
-    });
-
-    m_worker = new CameraWorker;   // no parent: it will live on m_thread
+    m_worker = new CameraWorker;   // lives on m_thread
     m_worker->moveToThread(&m_thread);
     connect(&m_thread, &QThread::started, m_worker, &CameraWorker::init);
 
     m_reconciler = new Obsbot::StateReconciler(this);
     m_caps = new Obsbot::CapabilityService(QString(), this);
     m_presetService = new Obsbot::PresetService(QString(), this);
+
     m_connVM = new Obsbot::ConnectionViewModel(m_worker, m_reconciler, m_caps, this);
     m_ptzVM = new Obsbot::PtzViewModel(m_worker, m_reconciler, m_caps, this);
     m_trackingVM = new Obsbot::TrackingViewModel(m_worker, m_reconciler, m_caps, this);
     m_imageVM = new Obsbot::ImageTuningViewModel(m_worker, m_reconciler, m_caps, this);
     m_presetVM = new Obsbot::PresetViewModel(m_worker, m_reconciler, m_presetService, this);
+    m_systemVM = new Obsbot::SystemViewModel(m_worker, m_reconciler, this);
+    m_previewVM = new Obsbot::PreviewViewModel(nullptr, this);
 
+    // Initial settings propagation
     m_ptzVM->setMoveStepDeg(m_settings.moveStepDeg);
     m_ptzVM->setSpeedMode(m_settings.speedMode);
     m_ptzVM->setFovIndex(m_settings.fovIndex);
+    m_presetVM->setStartupPreset(m_settings.startupPreset);
+    m_presetVM->setAiReturnPreset(m_settings.aiReturnPreset);
+    m_trackingVM->setLowTraffic(m_settings.gestureLowTraffic);
+    m_trackingVM->setGestureControl(m_settings.gesture);
+    m_systemVM->setAutoSleepIndex(m_settings.autoSleepIdx);
+    m_systemVM->setMicSleepIndex(m_settings.micSleepIdx);
+    m_systemVM->setSleepOnExit(m_settings.sleepOnExit);
+    m_systemVM->setGestureLowTraffic(m_settings.gestureLowTraffic);
+    m_previewVM->setPreviewResIndex(m_settings.previewResIndex);
+    m_previewVM->setPreviewAutoStart(m_settings.previewAutoStart);
 
+    // Persist when user modifies settings in ViewModels
     connect(m_ptzVM, &Obsbot::PtzViewModel::moveStepDegChanged, this, [this]() {
         if (m_settings.moveStepDeg != m_ptzVM->moveStepDeg()) {
             m_settings.moveStepDeg = m_ptzVM->moveStepDeg();
             persist();
-            emit settingsChanged();
         }
     });
     connect(m_ptzVM, &Obsbot::PtzViewModel::speedModeChanged, this, [this]() {
         if (m_settings.speedMode != m_ptzVM->speedMode()) {
             m_settings.speedMode = m_ptzVM->speedMode();
             persist();
-            emit settingsChanged();
         }
     });
     connect(m_ptzVM, &Obsbot::PtzViewModel::fovIndexChanged, this, [this]() {
         if (m_settings.fovIndex != m_ptzVM->fovIndex()) {
             m_settings.fovIndex = m_ptzVM->fovIndex();
             persist();
-            emit settingsChanged();
         }
     });
-
-    connect(m_caps, &Obsbot::CapabilityService::capabilityChanged, this, [this](Obsbot::ControlKey, bool) {
-        emit imageChanged();
-        emit aiChanged();
-    });
-
-    m_presetVM->setStartupPreset(m_settings.startupPreset);
-    m_presetVM->setAiReturnPreset(m_settings.aiReturnPreset);
-
     connect(m_presetVM, &Obsbot::PresetViewModel::startupPresetChanged, this, [this]() {
         if (m_settings.startupPreset != m_presetVM->startupPreset()) {
             m_settings.startupPreset = m_presetVM->startupPreset();
             persist();
-            emit settingsChanged();
         }
     });
     connect(m_presetVM, &Obsbot::PresetViewModel::aiReturnPresetChanged, this, [this]() {
         if (m_settings.aiReturnPreset != m_presetVM->aiReturnPreset()) {
             m_settings.aiReturnPreset = m_presetVM->aiReturnPreset();
             persist();
-            emit settingsChanged();
         }
     });
-    connect(m_presetVM, &Obsbot::PresetViewModel::presetsChanged, this, &CameraController::presetsChanged);
-    connect(m_presetVM, &Obsbot::PresetViewModel::presetRecalled, this, [this](int, int fov) {
-        m_pendingGoFov = (fov >= 0 && fov <= 2) ? fov : -1;
+    connect(m_systemVM, &Obsbot::SystemViewModel::autoSleepIndexChanged, this, [this]() {
+        if (m_settings.autoSleepIdx != m_systemVM->autoSleepIndex()) {
+            m_settings.autoSleepIdx = m_systemVM->autoSleepIndex();
+            persist();
+        }
+    });
+    connect(m_systemVM, &Obsbot::SystemViewModel::micSleepIndexChanged, this, [this]() {
+        if (m_settings.micSleepIdx != m_systemVM->micSleepIndex()) {
+            m_settings.micSleepIdx = m_systemVM->micSleepIndex();
+            persist();
+        }
+    });
+    connect(m_systemVM, &Obsbot::SystemViewModel::sleepOnExitChanged, this, [this]() {
+        if (m_settings.sleepOnExit != m_systemVM->sleepOnExit()) {
+            m_settings.sleepOnExit = m_systemVM->sleepOnExit();
+            persist();
+        }
+    });
+    connect(m_trackingVM, &Obsbot::TrackingViewModel::gestureControlChanged, this, [this]() {
+        bool changed = false;
+        if (m_settings.gesture != m_trackingVM->gestureControl()) {
+            m_settings.gesture = m_trackingVM->gestureControl();
+            changed = true;
+        }
+        if (m_settings.gestureLowTraffic != m_trackingVM->lowTraffic()) {
+            m_settings.gestureLowTraffic = m_trackingVM->lowTraffic();
+            m_systemVM->setGestureLowTraffic(m_settings.gestureLowTraffic);
+            changed = true;
+        }
+        if (changed) {
+            persist();
+        }
+    });
+    connect(m_systemVM, &Obsbot::SystemViewModel::gestureLowTrafficChanged, this, [this]() {
+        if (m_settings.gestureLowTraffic != m_systemVM->gestureLowTraffic()) {
+            m_settings.gestureLowTraffic = m_systemVM->gestureLowTraffic();
+            m_trackingVM->setLowTraffic(m_settings.gestureLowTraffic);
+            persist();
+        }
+    });
+    connect(m_previewVM, &Obsbot::PreviewViewModel::previewResIndexChanged, this, [this]() {
+        if (m_settings.previewResIndex != m_previewVM->previewResIndex()) {
+            m_settings.previewResIndex = m_previewVM->previewResIndex();
+            persist();
+        }
+    });
+    connect(m_previewVM, &Obsbot::PreviewViewModel::previewAutoStartChanged, this, [this]() {
+        if (m_settings.previewAutoStart != m_previewVM->previewAutoStart()) {
+            m_settings.previewAutoStart = m_previewVM->previewAutoStart();
+            persist();
+        }
     });
 
-    connect(m_imageVM, &Obsbot::ImageTuningViewModel::imageParamsChanged, this, &CameraController::imageChanged);
-    connect(m_imageVM, &Obsbot::ImageTuningViewModel::whiteBalanceChanged, this, &CameraController::imageChanged);
-    connect(m_imageVM, &Obsbot::ImageTuningViewModel::exposureChanged, this, &CameraController::imageChanged);
-    connect(m_imageVM, &Obsbot::ImageTuningViewModel::hdrChanged, this, &CameraController::imageChanged);
-
-    m_systemVM = new Obsbot::SystemViewModel(m_worker, this);
-    connect(m_systemVM, &Obsbot::SystemViewModel::logMessage, this, &CameraController::logLine);
-    connect(m_systemVM, &Obsbot::SystemViewModel::sleepOnExitChanged, this, &CameraController::settingsChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::autoSleepIndexChanged, this, &CameraController::settingsChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::micSleepIndexChanged, this, &CameraController::settingsChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::gestureLowTrafficChanged, this, &CameraController::settingsChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::autoSleepDeviceChanged, this, &CameraController::statusChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::micSleepDeviceChanged, this, &CameraController::statusChanged);
-    connect(m_systemVM, &Obsbot::SystemViewModel::streamFpsChanged, this, &CameraController::statusChanged);
-
-    m_previewVM = new Obsbot::PreviewViewModel(nullptr, this);
-    connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, &CameraController::logLine);
-    connect(m_previewVM, &Obsbot::PreviewViewModel::previewResIndexChanged, this, &CameraController::settingsChanged);
-    connect(m_previewVM, &Obsbot::PreviewViewModel::previewAutoStartChanged, this, &CameraController::settingsChanged);
-
-    m_gesture = m_settings.gesture;   // restore last gesture intent
-
+    // Logging aggregation
     connect(m_worker, &CameraWorker::logLine, this, &CameraController::logLine);
+    connect(m_systemVM, &Obsbot::SystemViewModel::logMessage, this, &CameraController::logLine);
+    connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, &CameraController::logLine);
+    connect(m_presetVM, &Obsbot::PresetViewModel::logMessage, this, &CameraController::logLine);
+
+    // Lifecycle
     connect(m_worker, &CameraWorker::connectionResolved, this, &CameraController::onConnectionResolved);
     connect(m_worker, &CameraWorker::deviceLost, this, &CameraController::onDeviceLost);
-    connect(m_worker, &CameraWorker::statusUpdate, this, &CameraController::onStatusUpdate);
-    connect(m_worker, &CameraWorker::auxStatus, this, &CameraController::onAuxStatus);
-    connect(m_worker, &CameraWorker::zoomUpdate, this, &CameraController::onZoomUpdate);
-    connect(m_worker, &CameraWorker::imageParams, this, &CameraController::onImageParams);
-    connect(m_worker, &CameraWorker::whiteBalanceParams, this, &CameraController::onWhiteBalanceParams);
-    connect(m_worker, &CameraWorker::commandResult, this, &CameraController::onWorkerResult);
-    connect(m_worker, &CameraWorker::presetCaptured, this, &CameraController::onPresetCaptured);
 
     m_thread.start();
 }
 
 CameraController::~CameraController() {
-    stopPreview();   // kill the external ffplay so it doesn't linger after the app closes
-    // Optional "sleep on exit": issue it BLOCKING on the worker (which is still
-    // running its event loop here) so the command completes before we tear the
-    // worker down. Guarded by connected() so we never touch a dead handle.
-    if (m_worker && connected() && m_settings.sleepOnExit)
+    if (m_previewVM) {
+        m_previewVM->stop();
+    }
+    if (m_worker && m_connVM && m_connVM->connected() && m_settings.sleepOnExit) {
         QMetaObject::invokeMethod(m_worker, "cmdSleep", Qt::BlockingQueuedConnection);
-    // Deterministic teardown (CODE_REVIEW #1/#2/#3/#9): disable the SDK callback
-    // and release the device on the worker thread while its event loop is still
-    // alive, THEN quit and join. No detached threads, no post-loop UAF.
-    if (m_worker)
+    }
+    if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "shutdown", Qt::BlockingQueuedConnection);
+    }
     m_thread.quit();
     m_thread.wait();
     delete m_worker;
@@ -193,41 +161,7 @@ CameraController::~CameraController() {
 }
 
 void CameraController::start(int waitMs) {
-    m_connState = Discovering;
-    emit connStateChanged();
     QMetaObject::invokeMethod(m_worker, "startDiscovery", Qt::QueuedConnection, Q_ARG(int, waitMs));
-}
-
-// ---------------------------------------------------------------------------
-// Derived getters
-// ---------------------------------------------------------------------------
-bool CameraController::aiTracking() const { return m_aiPending ? m_targetTracking : m_aiTracking; }
-bool CameraController::faceFocus() const { return m_aiPending ? m_targetFace : m_faceFocus; }
-bool CameraController::gesture() const { return m_gesture; }
-
-bool CameraController::capAi() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::AiTrackingMode) : true;
-}
-bool CameraController::capFace() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::FaceAutofocus) : true;
-}
-bool CameraController::capFov() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::FieldOfView) : true;
-}
-bool CameraController::capImage() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::Brightness) : true;
-}
-bool CameraController::capWb() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::WhiteBalanceMode) : true;
-}
-bool CameraController::capExposure() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::ExposureAbsolute) : true;
-}
-bool CameraController::capGesture() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::GestureControl) : true;
-}
-bool CameraController::capHdr() const {
-    return m_caps ? m_caps->isSupported(Obsbot::ControlKey::HdrMode) : m_hdrSupport;
 }
 
 void CameraController::attachPreviewEngine(PreviewEngine *engine) {
@@ -236,651 +170,18 @@ void CameraController::attachPreviewEngine(PreviewEngine *engine) {
     }
 }
 
-QString CameraController::previewRes() const {
-    if (m_previewVM) return m_previewVM->previewRes();
-    const int i = m_settings.previewResIndex;
-    return (i >= 0 && i < kPreviewResCount) ? QString::fromLatin1(kPreviewRes[i].label)
-                                            : QStringLiteral("—");
-}
-
-QString CameraController::appVersion() const {
-#ifdef APP_VERSION
-    return QStringLiteral(APP_VERSION);
-#else
-    return QStringLiteral("0.0.0");
-#endif
-}
-
-double CameraController::speedValue() const {
-    // Reference gimbal speed (deg/s) for step moves (gimbalSetSpeedPositionR) and
-    // the joystick velocity scale. Speed = HOW FAST the gimbal travels; the move
-    // DISTANCE is set solely by the Step selection. Medium was 40 deg/s, which is
-    // so fast for a small step (~0.12s) that the gimbal's accel/decel made the
-    // move stutter and undershoot; 30 keeps it clearly faster than Slow but
-    // smooth. (Tuning value — refine from hardware feel.)
-    return m_settings.speedMode == 1 ? 30.0   // Medium
-                                     : 20.0;  // Slow
-}
-
-QString CameraController::decodeAiMode(int raw) const {
-    switch (raw) {
-    case 0:  return QStringLiteral("Off");
-    case 1:  return QStringLiteral("Group track");
-    case 2: {
-        if (m_aiSubMode == 1) return QStringLiteral("Human (Upper body)");
-        if (m_aiSubMode == 2) return QStringLiteral("Human (Close-up)");
-        return QStringLiteral("Human (Full body)");
-    }
-    case 3:  return QStringLiteral("Hand track");
-    case 4:  return QStringLiteral("Whiteboard");
-    case 5:  return QStringLiteral("Desk");
-    case 6:  return QStringLiteral("Switching…");
-    case 7:  return QStringLiteral("Speech");
-    case 14: return QStringLiteral("Portrait track");
-    case 15: return QStringLiteral("Customize");
-    default: return QStringLiteral("Mode %1").arg(raw);   // honest, never blank (#7)
-    }
-}
-
-int CameraController::brightness() const { return m_imageVM ? m_imageVM->brightness() : m_brightness; }
-int CameraController::contrast() const { return m_imageVM ? m_imageVM->contrast() : m_contrast; }
-int CameraController::saturation() const { return m_imageVM ? m_imageVM->saturation() : m_saturation; }
-int CameraController::sharpness() const { return m_imageVM ? m_imageVM->sharpness() : m_sharpness; }
-int CameraController::wbMode() const { return m_imageVM ? m_imageVM->wbMode() : m_settings.wbMode; }
-int CameraController::wbTemp() const { return m_imageVM ? m_imageVM->wbTemp() : m_settings.wbTemp; }
-int CameraController::startupPreset() const { return m_presetVM ? m_presetVM->startupPreset() : m_settings.startupPreset; }
-int CameraController::aiReturnPreset() const { return m_presetVM ? m_presetVM->aiReturnPreset() : m_settings.aiReturnPreset; }
-
-QVariantList CameraController::presets() const {
-    return m_presetVM ? m_presetVM->presets() : QVariantList{};
-}
-
-void CameraController::persist() {
-    if (!Settings::save(m_settings))
-        emit logLine("warn", QStringLiteral("settings: failed to write %1").arg(Settings::configPath()));
-}
-
-// ---------------------------------------------------------------------------
-// Persisted setters
-// ---------------------------------------------------------------------------
-void CameraController::setMoveStepDeg(int deg) {
-    if (m_ptzVM) m_ptzVM->setMoveStepDeg(deg);
-    if (deg == m_settings.moveStepDeg) return;
-    m_settings.moveStepDeg = deg;
-    persist();
-    emit settingsChanged();
-}
-void CameraController::setSpeedMode(int mode) {
-    if (m_ptzVM) m_ptzVM->setSpeedMode(mode);
-    if (mode == m_settings.speedMode) return;
-    m_settings.speedMode = mode;
-    persist();
-    emit settingsChanged();
-}
-void CameraController::setStartupPreset(int p) {
-    if (m_presetVM) m_presetVM->setStartupPreset(p);
-    if (p < 0 || p > 3 || p == m_settings.startupPreset) return;
-    m_settings.startupPreset = p;
-    persist();
-    emit settingsChanged();
-}
-namespace {
-// autoSleepIdx → SDK seconds (<=0 disables) and human label. Index 0 ("Device")
-// is not in the table: it means "don't manage" and is never sent.
-const struct { int secs; const char *label; } kAutoSleep[] = {
-    {0, "Device"}, {0, "Never"}, {120, "2 min"}, {300, "5 min"}, {600, "10 min"}, {1200, "20 min"},
-};
-} // namespace
-
-void CameraController::setAutoSleepIndex(int idx) {
-    if (m_systemVM) m_systemVM->setAutoSleepIndex(idx);
-    if (idx < 0 || idx > 5 || idx == m_settings.autoSleepIdx) return;
-    m_settings.autoSleepIdx = idx;
-    persist();
-    emit settingsChanged();
-}
-
-void CameraController::setMicSleepIndex(int idx) {
-    if (m_systemVM) m_systemVM->setMicSleepIndex(idx);
-    if (idx < 0 || idx > 2 || idx == m_settings.micSleepIdx) return;
-    m_settings.micSleepIdx = idx;
-    persist();
-    emit settingsChanged();
-}
-
-void CameraController::applyPowerSettings(const QString &why) {
-    if (m_systemVM) {
-        m_systemVM->applyPowerSettings(why);
-    }
-}
-
-void CameraController::resetImageDefaults() {
-    if (m_imageVM) m_imageVM->resetDefaults();
-    emit logLine("cmd", QStringLiteral("image: reset to defaults (50, auto WB)"));
-}
-void CameraController::setFovIndex(int idx) {
-    if (idx < 0 || idx > 2) return;
-    if (m_ptzVM) m_ptzVM->setFovIndex(idx);
-    if (idx != m_settings.fovIndex) {
-        m_settings.fovIndex = idx;
-        persist();
-        emit settingsChanged();
-    }
-    if (connected())
-        QMetaObject::invokeMethod(m_worker, "cmdSetFov", Qt::QueuedConnection,
-                                  Q_ARG(int, idx), Q_ARG(QString, QString::fromUtf8(kFovLabels[idx])));
-}
-void CameraController::setAiReturnPreset(int p) {
-    if (m_presetVM) m_presetVM->setAiReturnPreset(p);
-    if (p < 0 || p > 3 || p == m_settings.aiReturnPreset) return;
-    m_settings.aiReturnPreset = p;
-    persist();
-    emit settingsChanged();
-}
-void CameraController::setPreviewResIndex(int idx) {
-    if (m_previewVM) m_previewVM->setPreviewResIndex(idx);
-    if (idx < 0 || idx >= kPreviewResCount || idx == m_settings.previewResIndex) return;
-    m_settings.previewResIndex = idx;
-    persist();
-    emit settingsChanged();
-}
-void CameraController::setSleepOnExit(bool on) {
-    if (m_systemVM) m_systemVM->setSleepOnExit(on);
-    if (on == m_settings.sleepOnExit) return;
-    m_settings.sleepOnExit = on;
-    persist();
-    emit settingsChanged();
-}
-
-void CameraController::setGestureLowTraffic(bool on) {
-    if (m_systemVM) m_systemVM->setGestureLowTraffic(on);
-    if (on == m_settings.gestureLowTraffic) return;
-    m_settings.gestureLowTraffic = on;
-    persist();
-    emit settingsChanged();
-    if (connected())
-        QMetaObject::invokeMethod(m_worker, "setGestureFriendly", Qt::QueuedConnection,
-                                  Q_ARG(bool, m_gesture && on));
-    emit logLine("sys", on
-        ? QStringLiteral("gesture low-traffic mode ENABLED (experimental) — applies while gesture control is on")
-        : QStringLiteral("gesture low-traffic mode disabled — normal status cadence"));
-}
-
-void CameraController::setPreviewAutoStart(bool on) {
-    if (m_previewVM) m_previewVM->setPreviewAutoStart(on);
-    if (on == m_settings.previewAutoStart) return;
-    m_settings.previewAutoStart = on;
-    persist();
-    emit settingsChanged();
-}
-
-void CameraController::setTrackingFraming(int framing) {
-    framing = std::clamp(framing, 0, 2);
-    if (framing == m_settings.trackFraming) return;
-    m_settings.trackFraming = framing;
-    persist();
-    emit trackingFramingChanged();
-    if (aiTracking()) {
-        QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
-                                  Q_ARG(int, kAiHuman), Q_ARG(int, framing),
-                                  Q_ARG(QString, QStringLiteral("framing")));
-    }
-}
-
-void CameraController::setWbMode(int mode) {
-    if (m_imageVM) m_imageVM->setWbMode(mode);
-}
-
-void CameraController::setWbTemp(int tempK) {
-    if (m_imageVM) m_imageVM->setWbTemp(tempK);
-}
-
-void CameraController::onWhiteBalanceParams(int mode, int tempK) {
-    m_settings.wbMode = mode;
-    if (tempK >= 2800 && tempK <= 7500) {
-        m_settings.wbTemp = tempK;
-    }
-    emit imageChanged();
-}
-
-// ---------------------------------------------------------------------------
-// User actions
-// ---------------------------------------------------------------------------
-void CameraController::wake() {
-    if (m_connVM) m_connVM->wake();
-    else QMetaObject::invokeMethod(m_worker, "cmdWake", Qt::QueuedConnection);
-}
-void CameraController::sleep() {
-    if (m_connVM) m_connVM->sleep();
-    else QMetaObject::invokeMethod(m_worker, "cmdSleep", Qt::QueuedConnection);
-}
-void CameraController::center() {
-    if (m_ptzVM) m_ptzVM->center();
-    else QMetaObject::invokeMethod(m_worker, "cmdCenter", Qt::QueuedConnection);
-}
-
-void CameraController::nudge(int dir) {
-    if (m_ptzVM) m_ptzVM->nudge(dir);
-    else QMetaObject::invokeMethod(m_worker, "cmdNudge", Qt::QueuedConnection,
-                                  Q_ARG(int, dir),
-                                  Q_ARG(double, static_cast<double>(m_settings.moveStepDeg)),
-                                  Q_ARG(double, speedValue()));
-}
-
-void CameraController::zoomIn() {
-    if (m_ptzVM) m_ptzVM->zoomIn();
-    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                                  Q_ARG(double, 0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
-                                  Q_ARG(QString, QStringLiteral("zoom in")));
-}
-void CameraController::zoomOut() {
-    if (m_ptzVM) m_ptzVM->zoomOut();
-    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                                  Q_ARG(double, -0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
-                                  Q_ARG(QString, QStringLiteral("zoom out")));
-}
-void CameraController::zoomReset() {
-    // Absolute reset — succeeds even if the getter momentarily fails (#10).
-    if (m_ptzVM) m_ptzVM->zoomReset();
-    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                                  Q_ARG(double, 0.0), Q_ARG(bool, true), Q_ARG(double, 1.0),
-                                  Q_ARG(QString, QStringLiteral("zoom 1x")));
-}
-
-void CameraController::setAiTracking(bool on) {
-    if (on == aiTracking()) { emit aiChanged(); return; }
-    m_targetTracking = on;
-    m_targetFace = faceFocus();      // preserve the independent face-focus leg's display
-    ++m_aiInFlight;
-    m_aiPending = true;              // suppress status-push fighting until confirmed (#8)
-    m_pendingTimer->start();
-    QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
-                              Q_ARG(int, on ? kAiHuman : kAiNone),
-                              Q_ARG(int, on ? m_settings.trackFraming : 0),
-                              Q_ARG(QString, on ? QStringLiteral("ai track on")
-                                                : QStringLiteral("ai track off")));
-    emit aiChanged();
-}
-
-void CameraController::setFaceFocus(bool on) {
-    if (on == m_faceFocus && !m_aiPending) { emit aiChanged(); return; }
-    m_targetFace = on;
-    m_targetTracking = aiTracking();     // preserve the AI-track leg's display
-    ++m_aiInFlight;
-    m_aiPending = true;
-    m_pendingTimer->start();
-    QMetaObject::invokeMethod(m_worker, "cmdSetFace", Qt::QueuedConnection, Q_ARG(bool, on));
-    emit aiChanged();
-}
-
-void CameraController::gimbalVelocity(double pitchFrac, double yawFrac) {
-    if (m_ptzVM) {
-        m_ptzVM->velocityFraction(pitchFrac, yawFrac);
-        return;
-    }
-    pitchFrac = pitchFrac < -1.0 ? -1.0 : (pitchFrac > 1.0 ? 1.0 : pitchFrac);
-    yawFrac = yawFrac < -1.0 ? -1.0 : (yawFrac > 1.0 ? 1.0 : yawFrac);
-    const double maxSpeed = speedValue();   // reuse the Slow/Medium reference speed, deg/s
-    QMetaObject::invokeMethod(m_worker, "cmdGimbalVelocity", Qt::QueuedConnection,
-                              Q_ARG(double, pitchFrac * maxSpeed), Q_ARG(double, yawFrac * maxSpeed));
-}
-
-void CameraController::gimbalStop() {
-    if (m_ptzVM) m_ptzVM->stop();
-    else QMetaObject::invokeMethod(m_worker, "cmdGimbalStop", Qt::QueuedConnection);
-}
-
-void CameraController::setGesture(bool on) {
-    m_targetGesture = on;
-    m_gesture = on;   // optimistic; reverted in onWorkerResult on failure
-    m_settings.gesture = on;
-    persist();
-    QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
-                              Q_ARG(bool, on), Q_ARG(bool, m_settings.gestureLowTraffic));
-    emit aiChanged();
-}
-
-void CameraController::setHdr(bool on) {
-    if (!m_hdrSupport) {
-        emit logLine("warn", QStringLiteral("hdr: device reports HDR not supported in this mode"));
-        return;
-    }
-    m_targetHdr = on;
-    m_hdrOn = on;        // optimistic; onWorkerResult confirms/reverts
-    m_hdrPending = true; // suppress the status push clobbering the optimistic value (#8)
-    QMetaObject::invokeMethod(m_worker, "cmdSetHdr", Qt::QueuedConnection, Q_ARG(bool, on));
-    emit imageChanged();
-}
-
-void CameraController::setImageParam(const QString &param, int value) {
-    if (m_imageVM) m_imageVM->setImageParam(param, value);
-}
-
-void CameraController::gestureQuietTest() {
-    // Diagnostic (hardware finding): the camera does gestures autonomously with
-    // no app attached but goes gesture-deaf while this app runs. This pauses
-    // ALL periodic SDK traffic for 60 s to find out whether the traffic or the
-    // mere session suppresses the recognizer.
-    QMetaObject::invokeMethod(m_worker, "cmdQuietMode", Qt::QueuedConnection, Q_ARG(int, 60));
-}
-
-void CameraController::rescan() {
-    m_connState = Discovering;
-    emit connStateChanged();
-    QMetaObject::invokeMethod(m_worker, "rescan", Qt::QueuedConnection, Q_ARG(int, 6000));
-}
-
-void CameraController::launchPreview() {
-    if (m_previewVM) {
-        m_previewVM->launchFallback();
-    }
-}
-
-void CameraController::copyToClipboard(const QString &text) {
-    if (m_systemVM) {
-        m_systemVM->copyToClipboard(text);
-    } else if (auto *cb = QGuiApplication::clipboard()) {
-        cb->setText(text);
-        emit logLine("sys", QStringLiteral("log copied to clipboard (%1 chars)").arg(text.size()));
-    }
-}
-
-void CameraController::stopPreview() {
-    if (m_previewVM) {
-        m_previewVM->stopFallback();
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Presets
-// ---------------------------------------------------------------------------
-void CameraController::savePreset(int idx) {
-    if (m_presetVM) m_presetVM->save(idx);
-}
-void CameraController::goPreset(int idx) {
-    if (m_presetVM) m_presetVM->go(idx);
-}
-void CameraController::clearPreset(int idx) {
-    if (m_presetVM) m_presetVM->clear(idx);
-}
-void CameraController::renamePreset(int idx, const QString &name) {
-    if (m_presetVM) m_presetVM->rename(idx, name);
-}
-void CameraController::saveCurrentToNextEmpty() {
-    if (m_presetVM) m_presetVM->saveCurrentToNextEmpty();
-}
-
-// ---------------------------------------------------------------------------
-// Worker signal handlers (GUI thread)
-// ---------------------------------------------------------------------------
 void CameraController::onConnectionResolved(bool found, const QString &product, const QString &sn,
-                                            const QString &fw, const QString &mode, int enumId) {
-    if (found) {
-        m_connState = Connected;
-        m_product = product; m_sn = sn; m_firmware = fw; m_mode = mode; m_enumId = enumId;
-
-        Obsbot::DeviceIdentity id;
-        id.rawEnumId = enumId;
-        id.modelName = product;
-        id.serialNumber = sn;
-        id.firmwareVersion = fw;
-        id.connectionMode = mode;
-        auto profile = Obsbot::DeviceProfileRegistry::getProfile(enumId, product);
-        if (m_caps) m_caps->setDevice(id, profile);
-        if (m_presetService) {
-            m_presetService->setDeviceKey(id.storageKey());
-            if (!m_presetService->hasPresets()) {
-                for (int i = 0; i < 3; ++i) {
-                    if (m_settings.presets[i].set) {
-                        m_presetService->savePreset(i, m_settings.presets[i].tilt, m_settings.presets[i].pan,
-                                                    m_settings.presets[i].zoom, m_settings.presets[i].fov,
-                                                    m_settings.presets[i].name);
-                    }
-                }
-            }
-        }
-
-        emit identityChanged();
-        emit imageChanged();
-        emit aiChanged();
-        // Align the device's FOV with the restored UI setting (benign, no motion).
-        QMetaObject::invokeMethod(m_worker, "cmdSetFov", Qt::QueuedConnection,
-                                  Q_ARG(int, m_settings.fovIndex),
-                                  Q_ARG(QString, QString::fromUtf8(kFovLabels[m_settings.fovIndex])));
-        // Re-apply the persisted gesture-control choice to the DEVICE. Restoring
-        // it only into the UI (constructor) left the chip showing ON while the
-        // camera actually had gesture off — gestures "didn't detect" all session
-        // unless the user re-toggled (Rex's hardware finding). rc is logged.
-        // m_targetGesture must match, or the failure leg in onWorkerResult would
-        // "revert" to !false and confirm the chip ON — the very bug being fixed.
-        // Delayed like the startup preset: right at connect the device still
-        // eats commands (rc=0 but no effect) — the same too-early window that
-        // forces kAiReturnDelayMs and the 1600 ms preset settle.
-        if (m_gesture) {
-            QTimer::singleShot(kAiReturnDelayMs, this, [this]() {
-                if (!connected() || !m_gesture) return;
-                m_targetGesture = true;
-                QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
-                                          Q_ARG(bool, true), Q_ARG(bool, m_settings.gestureLowTraffic));
-            });
-        }
-        // Re-apply managed power/sleep settings on a GENUINE connect only —
-        // a rescan-while-connected re-bind must not re-send them (review
-        // finding #4: re-sending the suspend time restarts the camera's idle
-        // countdown, so periodic rescans would keep it awake forever).
-        if (!m_hadDevice)
-            applyPowerSettings(QStringLiteral("connect"));
-        // Startup preset: move to the chosen preset on a GENUINE connect only —
-        // after a delay so the gimbal's power-on centering finishes first (see
-        // scheduleStartupPreset). A Rescan while already connected re-binds the
-        // same device and re-emits connectionResolved(true); m_hadDevice guards
-        // against re-firing the preset (and moving the gimbal) in that case.
-        if (!m_hadDevice)
-            scheduleStartupPreset(QStringLiteral("startup"));
-        m_hadDevice = true;
-    } else {
-        m_connState = Disconnected;
-    }
-    emit connStateChanged();
-    emit statusChanged();
-    emit discoveryFinished(found);
+                                          const QString &fw, const QString &mode, int enumId) {
+    Q_UNUSED(mode);
+    emit discoveryFinished(found, product, sn, fw, enumId);
 }
 
 void CameraController::onDeviceLost(const QString &reason) {
-    m_connState = Disconnected;
-    m_runState = RunUnknown;
-    m_aiTracking = false;
-    m_faceFocus = false;
-    m_hdrOn = false;
-    m_hdrSupport = false;
-    m_hdrPending = false;
-    m_aiPending = false;
-    m_aiInFlight = 0;
-    m_aiEngageTime.invalidate();
-    m_micSleepDevice = -1;    // readback is unknown with no device (honesty)
-    m_autoSleepDevice = -1;
-    m_hadDevice = false;   // a real loss: the next connect is genuine → preset re-fires
-    m_zoomValid = false;
-    emit connStateChanged();
-    emit statusChanged();
-    emit aiChanged();
-    emit imageChanged();
-    emit zoomChanged();
-    emit logLine("warn", QStringLiteral("device lost: %1 — controls disabled").arg(reason));
+    emit logLine("warn", QStringLiteral("device lost: %1").arg(reason));
 }
 
-void CameraController::onStatusUpdate(int runState, int aiModeRaw, int aiSubModeRaw, double zoom, bool zoomValid) {
-    const int prevRun = m_runState;
-    if (runState != m_runState) { m_runState = runState; emit statusChanged(); }
-    // Wake edge (Asleep → Awake): re-apply the startup preset. The camera
-    // re-centers its gimbal on wake, so this restores the user's chosen position
-    // after they wake it — mirroring the on-connect behavior.
-    if (prevRun == Asleep && runState == Awake) {
-        scheduleStartupPreset(QStringLiteral("wake"));
-        // Re-apply gesture control on wake too. Hardware finding (the "flaky
-        // gesture" history): the device stops honoring gesture across
-        // sleep/wake in some sessions — and in one logged session the camera
-        // was still ASLEEP when the connect-time re-apply fired, so the
-        // setting was accepted (rc=0, readback on) but never took effect.
-        // Same settle delay as the preset; state re-checked at fire time.
-        if (m_gesture) {
-            QTimer::singleShot(kAiReturnDelayMs, this, [this]() {
-                if (!connected() || !m_gesture || asleep()) return;
-                m_targetGesture = true;
-                QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
-                                          Q_ARG(bool, true), Q_ARG(bool, m_settings.gestureLowTraffic));
-            });
-        }
-        // Managed power/sleep settings survive the same ACK-while-asleep trap —
-        // re-apply on every wake edge (mic-during-sleep especially: sent while
-        // dozing it returns rc=0 and never takes effect).
-        applyPowerSettings(QStringLiteral("wake"));
+void CameraController::persist() {
+    if (!Settings::save(m_settings)) {
+        emit logLine("warn", QStringLiteral("settings: failed to write %1").arg(Settings::configPath()));
     }
-
-    m_zoom = zoom; m_zoomValid = zoomValid; emit zoomChanged();
-
-    m_aiModeRaw = aiModeRaw;
-    m_aiSubMode = aiSubModeRaw;
-    m_aiModeName = decodeAiMode(aiModeRaw);
-    // Resync confirmed AI Track from the device UNLESS a toggle is in flight (#8)
-    // or the device is mid-switch (#5). Any settled ai_mode > None means tracking
-    // is engaged (AI Track owns the gimbal).
-    if (!m_aiPending && aiModeRaw != kAiSwitching) {
-        const bool was = m_aiTracking;
-        m_aiTracking = (aiModeRaw > kAiNone);
-        // Device-side disengage right after we enabled tracking: the Tiny 3
-        // accepts AI-Track ON (rc=0) but silently drops back to None when it
-        // can't lock onto a person. Without this hint the chip just flips off
-        // and the user is left guessing — say what happened instead.
-        if (was && !m_aiTracking
-            && m_aiEngageTime.isValid() && m_aiEngageTime.elapsed() < kAiDisengageHintMs) {
-            emit logLine("warn", QStringLiteral(
-                "ai track: device disengaged itself right after enabling — it needs a "
-                "person in view to lock on. Aim the camera at yourself and try again."));
-        }
-        if (!m_aiTracking) m_aiEngageTime.invalidate();
-    }
-    emit aiChanged();
-}
-
-void CameraController::onAuxStatus(bool faceFocus, bool hdrOn, bool hdrSupport, int fps, int sleepMicro,
-                                   int autoSleepSec) {
-    // Face autofocus + HDR are reported by the device; sync them honestly (unless
-    // an AI toggle is mid-flight, in which case the optimistic target stands).
-    if (!m_aiPending) m_faceFocus = faceFocus;
-    if (!m_hdrPending) m_hdrOn = hdrOn;   // don't clobber an in-flight HDR toggle (#8)
-    m_hdrSupport = hdrSupport;
-    if (fps != m_fps) { m_fps = fps; emit statusChanged(); }
-    if (sleepMicro != m_micSleepDevice) { m_micSleepDevice = sleepMicro; emit statusChanged(); }
-    if (autoSleepSec != m_autoSleepDevice) { m_autoSleepDevice = autoSleepSec; emit statusChanged(); }
-    emit aiChanged();
-    emit imageChanged();
-}
-
-void CameraController::onImageParams(int brightness, int contrast, int saturation, int sharpness) {
-    m_brightness = brightness;
-    m_contrast = contrast;
-    m_saturation = saturation;
-    m_sharpness = sharpness;
-    emit imageChanged();
-}
-
-void CameraController::onZoomUpdate(double zoom, bool valid) {
-    m_zoom = zoom; m_zoomValid = valid;
-    emit zoomChanged();
-}
-
-void CameraController::onWorkerResult(const QString &action, bool ok, int /*rc*/, const QString &message) {
-    // AI Track leg confirmation: apply target on success, discard on failure (#5/#7).
-    if (action.startsWith("ai track")) {
-        if (ok) m_aiTracking = m_targetTracking;
-        // Arm the device-disengage detector on a confirmed ON (see onStatusUpdate);
-        // a deliberate OFF disarms it so it can't fire a bogus hint.
-        if (ok && action.endsWith("on") && m_targetTracking) m_aiEngageTime.start();
-        else if (action.endsWith("off"))                     m_aiEngageTime.invalidate();
-        if (--m_aiInFlight <= 0) { m_aiInFlight = 0; m_aiPending = false; m_pendingTimer->stop(); }
-        emit aiChanged();
-        // "After AI off, go to preset": when turning AI Track OFF is confirmed and
-        // the user chose a return preset, recall it — after a settle delay. The
-        // gimbal is still physically disengaging from AI for ~1 s after the off
-        // command is accepted; an immediate move gets eaten or truncated (Rex's
-        // hardware finding: "moves a tiny bit" / doesn't reach the preset). Same
-        // fix pattern as the startup-preset delay. Re-checked at fire time in
-        // case AI was switched back on during the wait.
-        const int rp = m_presetVM ? m_presetVM->aiReturnPreset() : m_settings.aiReturnPreset;
-        const bool rpSet = m_presetVM ? m_presetVM->isPresetSet(rp - 1) : (rp >= 1 && rp <= 3 && m_settings.presets[rp - 1].set);
-        if (ok && action.endsWith("off") && !m_targetTracking
-            && rp >= 1 && rp <= 3 && rpSet) {
-            emit logLine("cmd", QStringLiteral("ai off: returning to preset %1 in %2 ms (gimbal settle)")
-                                    .arg(rp).arg(kAiReturnDelayMs));
-            QTimer::singleShot(kAiReturnDelayMs, this, [this, rp]() {
-                if (!connected()) return;
-                if (asleep()) {
-                    emit logLine("warn", QStringLiteral("ai off: return to preset %1 skipped — camera asleep").arg(rp));
-                    return;
-                }
-                if (aiTracking()) {
-                    emit logLine("warn", QStringLiteral("ai off: return to preset %1 skipped — AI is on again").arg(rp));
-                    return;
-                }
-                goPreset(rp - 1);
-            });
-        }
-    } else if (action == QLatin1String("face focus")) {
-        if (ok) m_faceFocus = m_targetFace;
-        if (--m_aiInFlight <= 0) { m_aiInFlight = 0; m_aiPending = false; m_pendingTimer->stop(); }
-        emit aiChanged();
-    } else if (action == QLatin1String("gesture")) {
-        // Revert the DISPLAY on failure — but keep the persisted intent
-        // (review finding: persisting the revert let a failed AUTOMATIC
-        // re-apply — the delayed connect/wake timer racing an unplug —
-        // silently erase the user's saved gesture=on, so the next connect
-        // never re-applied it). setGesture() persists the user's choice at
-        // click time; a transient failure must not overwrite it.
-        if (!ok) m_gesture = !m_targetGesture;
-        emit aiChanged();
-    } else if (action.startsWith(QLatin1String("preset")) && action.endsWith(QLatin1String("go"))) {
-        // FOV selector sync for a preset recall — on SUCCESS only (see goPreset).
-        if (ok && m_pendingGoFov >= 0 && m_pendingGoFov != m_settings.fovIndex) {
-            m_settings.fovIndex = m_pendingGoFov;
-            persist();
-            emit settingsChanged();
-        }
-        m_pendingGoFov = -1;
-    } else if (action == QLatin1String("hdr")) {
-        if (ok) m_hdrOn = m_targetHdr;
-        else    m_hdrOn = !m_targetHdr;   // revert
-        m_hdrPending = false;             // toggle settled: allow status resync again
-        emit imageChanged();
-    }
-    emit commandResult(action, ok, message);
-}
-
-void CameraController::onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov) {
-    if (idx < 0 || idx > 2) return;
-    PresetData &p = m_settings.presets[idx];
-    const QString name = p.name.isEmpty() ? QStringLiteral("Preset %1").arg(idx + 1) : p.name;
-    p.set = true;
-    p.name = name;
-    p.pan = yaw;      // pan  = yaw
-    p.tilt = pitch;   // tilt = pitch
-    p.zoom = zoom;
-    p.fov = (fov < 0) ? m_settings.fovIndex : fov;
-    persist();
-    emit presetsChanged();
-}
-
-void CameraController::scheduleStartupPreset(const QString &why) {
-    const int sp = m_presetVM ? m_presetVM->startupPreset() : m_settings.startupPreset;
-    if (sp < 1 || sp > 3 || (m_presetVM && !m_presetVM->isPresetSet(sp - 1)))
-        return;
-    emit logLine("cmd", QStringLiteral("%1: going to preset %2 (after gimbal settles)").arg(why).arg(sp));
-    // Delay so the camera's power-on / wake self-centering completes first —
-    // otherwise it overrides the preset move and the gimbal ends up centered
-    // instead of at the preset. Context object is `this`, so a destroyed
-    // controller cancels the pending fire.
-    QTimer::singleShot(1600, this, [this, sp]() {
-        if (connected() && !m_aiTracking)
-            goPreset(sp - 1);
-    });
 }

@@ -40,12 +40,14 @@ public:
 
 signals:
     void presetChanged(int index, const Obsbot::CameraPreset &preset);
+    void presetsLoaded();
 
 private:
     void loadForCurrentDevice();
     void saveForCurrentDevice();
 
     QString m_storagePath;
+    bool m_isDefaultStoragePath = false;
     QString m_deviceKey{QStringLiteral("default")};
     int m_postWakeDelayMs = 800;
     std::chrono::steady_clock::time_point m_lastWakeTime{};

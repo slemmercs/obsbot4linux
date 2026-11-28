@@ -1,6 +1,9 @@
 #include "PresetService.h"
+#include "EventBus.h"
+#include "../Settings.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,15 +15,28 @@ PresetService::PresetService(const QString &storagePath, QObject *parent)
     : QObject(parent),
       m_storagePath(storagePath) {
     if (m_storagePath.isEmpty()) {
-        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-        m_storagePath = dir + QStringLiteral("/presets.json");
+        m_isDefaultStoragePath = true;
+        QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        if (base.isEmpty())
+            base = QDir::homePath() + QStringLiteral("/.config");
+        m_storagePath = base + QStringLiteral("/obsbot4linux/presets.json");
     }
+
+    connect(&EventBus::instance(), &EventBus::connectionStateChanged, this,
+            [this](ConnectionState state, const DeviceIdentity &identity) {
+        if (state == ConnectionState::Connected) {
+            setDeviceKey(identity.storageKey());
+        }
+    });
 }
 
 void PresetService::setDeviceKey(const QString &key) {
-    if (m_deviceKey != key) {
-        m_deviceKey = key.isEmpty() ? QStringLiteral("default") : key;
+    const QString newKey = key.isEmpty() ? QStringLiteral("default") : key;
+    if (m_deviceKey != newKey || !hasPresets(m_deviceKey)) {
+        m_deviceKey = newKey;
         loadForCurrentDevice();
+        emit presetsLoaded();
+        emit presetChanged(-1, {});
     }
 }
 
@@ -98,24 +114,48 @@ int PresetService::remainingWakeDelayMs(std::chrono::steady_clock::time_point no
 void PresetService::loadForCurrentDevice() {
     if (m_storagePath.isEmpty()) return;
     QFile f(m_storagePath);
-    if (!f.open(QIODevice::ReadOnly)) return;
+    bool loadedFromPresetsJson = false;
+    if (f.open(QIODevice::ReadOnly)) {
+        const auto doc = QJsonDocument::fromJson(f.readAll());
+        if (doc.isObject()) {
+            const auto root = doc.object();
+            if (root.contains(m_deviceKey)) {
+                const auto arrVal = root.value(m_deviceKey).toArray();
+                auto &presets = m_presetsByDevice[m_deviceKey];
+                for (int i = 0; i < qMin(3, arrVal.size()); ++i) {
+                    const auto o = arrVal[i].toObject();
+                    presets[i].set = o.value(QStringLiteral("set")).toBool();
+                    presets[i].name = o.value(QStringLiteral("name")).toString();
+                    presets[i].pitchDeg = o.value(QStringLiteral("pitch")).toDouble();
+                    presets[i].yawDeg = o.value(QStringLiteral("yaw")).toDouble();
+                    presets[i].zoomRatio = o.value(QStringLiteral("zoom")).toDouble(1.0);
+                    presets[i].fov = o.value(QStringLiteral("fov")).toInt(0);
+                }
+                loadedFromPresetsJson = true;
+            }
+        }
+        f.close();
+    }
 
-    const auto doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject()) return;
-
-    const auto root = doc.object();
-    if (!root.contains(m_deviceKey)) return;
-
-    const auto arrVal = root.value(m_deviceKey).toArray();
-    auto &presets = m_presetsByDevice[m_deviceKey];
-    for (int i = 0; i < qMin(3, arrVal.size()); ++i) {
-        const auto o = arrVal[i].toObject();
-        presets[i].set = o.value(QStringLiteral("set")).toBool();
-        presets[i].name = o.value(QStringLiteral("name")).toString();
-        presets[i].pitchDeg = o.value(QStringLiteral("pitch")).toDouble();
-        presets[i].yawDeg = o.value(QStringLiteral("yaw")).toDouble();
-        presets[i].zoomRatio = o.value(QStringLiteral("zoom")).toDouble(1.0);
-        presets[i].fov = o.value(QStringLiteral("fov")).toInt(0);
+    // Migration: If no presets exist in presets.json for this device key, migrate from legacy settings
+    if (!loadedFromPresetsJson && !hasPresets(m_deviceKey) && (m_isDefaultStoragePath || !f.exists())) {
+        const auto legacy = Settings::load();
+        bool foundLegacy = false;
+        auto &presets = m_presetsByDevice[m_deviceKey];
+        for (int i = 0; i < 3; ++i) {
+            if (legacy.presets[i].set) {
+                presets[i].set = true;
+                presets[i].name = legacy.presets[i].name;
+                presets[i].pitchDeg = legacy.presets[i].tilt;
+                presets[i].yawDeg = legacy.presets[i].pan;
+                presets[i].zoomRatio = legacy.presets[i].zoom;
+                presets[i].fov = legacy.presets[i].fov;
+                foundLegacy = true;
+            }
+        }
+        if (foundLegacy) {
+            saveForCurrentDevice();
+        }
     }
 }
 

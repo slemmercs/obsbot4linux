@@ -19,6 +19,7 @@ class ConnectionViewModel : public QObject {
     Q_PROPERTY(int runState READ runState NOTIFY sleepingChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY statusTextChanged)
     Q_PROPERTY(QString modelName READ modelName NOTIFY identityChanged)
+    Q_PROPERTY(int enumId READ enumId NOTIFY identityChanged)
     Q_PROPERTY(QString serialNumber READ serialNumber NOTIFY identityChanged)
     Q_PROPERTY(QString firmwareVersion READ firmwareVersion NOTIFY identityChanged)
     Q_PROPERTY(QString connectionMode READ connectionMode NOTIFY identityChanged)
@@ -39,6 +40,7 @@ public:
     QString statusText() const { return m_statusText; }
 
     QString modelName() const { return m_identity.modelName; }
+    int enumId() const { return m_identity.rawEnumId; }
     QString serialNumber() const { return m_identity.serialNumber; }
     QString firmwareVersion() const { return m_identity.firmwareVersion; }
     QString connectionMode() const { return m_identity.connectionMode; }

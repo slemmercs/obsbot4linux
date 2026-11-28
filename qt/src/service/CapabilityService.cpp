@@ -1,4 +1,6 @@
 #include "CapabilityService.h"
+#include "EventBus.h"
+#include "../domain/DeviceProfileRegistry.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -73,9 +75,20 @@ CapabilityService::CapabilityService(const QString &configFilePath, QObject *par
     : QObject(parent),
       m_configFilePath(configFilePath) {
     if (m_configFilePath.isEmpty()) {
-        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-        m_configFilePath = dir + QStringLiteral("/capabilities.json");
+        QString base = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        if (base.isEmpty())
+            base = QDir::homePath() + QStringLiteral("/.config");
+        m_configFilePath = base + QStringLiteral("/obsbot4linux/capabilities.json");
     }
+
+    connect(&EventBus::instance(), &EventBus::connectionStateChanged, this,
+            [this](ConnectionState state, const DeviceIdentity &identity) {
+        if (state == ConnectionState::Connected) {
+            setDevice(identity, DeviceProfileRegistry::getProfile(identity.rawEnumId, identity.modelName));
+        } else if (state == ConnectionState::Disconnected) {
+            setDevice({}, DeviceProfileRegistry::genericFallbackProfile());
+        }
+    });
 }
 
 void CapabilityService::setDevice(const DeviceIdentity &identity, const DeviceProfile &profile) {
@@ -83,12 +96,14 @@ void CapabilityService::setDevice(const DeviceIdentity &identity, const DevicePr
     m_profile = profile;
     m_overrides.clear();
     loadOverrides();
+    emit profileChanged();
 }
 
 void CapabilityService::setDeviceProfile(const DeviceProfile &profile) {
     m_profile = profile;
     m_overrides.clear();
     loadOverrides();
+    emit profileChanged();
 }
 
 bool CapabilityService::isSupported(ControlKey key) const {
@@ -153,12 +168,14 @@ void CapabilityService::downgrade(ControlKey key, const QString &reason) {
         m_overrides[key] = false;
         saveOverrides();
         emit capabilityChanged(key, false);
+        emit profileChanged();
     }
 }
 
 void CapabilityService::resetOverrides() {
     m_overrides.clear();
     saveOverrides();
+    emit profileChanged();
 }
 
 void CapabilityService::loadOverrides() {

@@ -53,10 +53,10 @@ RowLayout {
                     Item { Layout.fillWidth: true }
                     Rectangle {
                         width: 9; height: 9; radius: 4.5
-                        visible: cam.aiPending
+                        visible: cam.trackingVM.aiPending
                         color: Theme.busy
                         SequentialAnimation on opacity {
-                            running: cam.aiPending; loops: Animation.Infinite
+                            running: cam.trackingVM.aiPending; loops: Animation.Infinite
                             NumberAnimation { from: 0.3; to: 1.0; duration: 450 }
                             NumberAnimation { from: 1.0; to: 0.3; duration: 450 }
                         }
@@ -69,17 +69,17 @@ RowLayout {
                     ToggleChip {
                         Layout.fillWidth: true
                         text: "AI Track"; tone: Theme.busy
-                        enabled: cam.connected && cam.trackingVM.supportsAiTracking
-                        busy: cam.aiPending
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsAiTracking
+                        busy: cam.trackingVM.aiPending
                         checked: cam.trackingVM.aiTracking
                         onToggled: (c) => cam.trackingVM.aiTracking = c
                     }
                     ToggleChip {
                         Layout.fillWidth: true
                         text: "Gesture control"; tone: Theme.live
-                        enabled: cam.connected && cam.capGesture
-                        checked: cam.gesture
-                        onToggled: (c) => cam.setGesture(c)
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsGesture
+                        checked: cam.trackingVM.gestureControl
+                        onToggled: (c) => cam.trackingVM.gestureControl = c
                     }
                 }
                 // Framing target for human tracking
@@ -88,7 +88,7 @@ RowLayout {
                     SectionLabel { text: "Framing target"; Layout.preferredWidth: 110 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && cam.trackingVM.supportsFraming
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsFraming
                         options: ["Full body", "Upper body", "Close-up / Head"]
                         currentIndex: cam.trackingVM.framingIndex
                         onActivated: (i) => cam.trackingVM.framingIndex = i
@@ -101,7 +101,7 @@ RowLayout {
                     SectionLabel { text: "Motion speed"; Layout.preferredWidth: 110 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && cam.trackingVM.supportsTrackSpeed
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsTrackSpeed
                         options: ["Slow", "Std", "Fast"]
                         currentIndex: cam.trackingVM.trackSpeed
                         onActivated: (i) => cam.trackingVM.trackSpeed = i
@@ -111,12 +111,12 @@ RowLayout {
                 ToggleChip {
                     Layout.fillWidth: true
                     text: "Face autofocus"; tone: Theme.live
-                    enabled: cam.connected && cam.trackingVM.supportsFaceFocus
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsFaceFocus
                     checked: cam.trackingVM.faceFocus
                     onToggled: (c) => cam.trackingVM.faceFocus = c
                 }
 
-                KeyValue { key: "tracking mode"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
+                KeyValue { key: "tracking mode"; value: cam.connectionVM.connected ? cam.trackingVM.aiModeName : "—"; unknown: !cam.connectionVM.connected }
             }
         }
 
@@ -135,13 +135,13 @@ RowLayout {
                 ToggleChip {
                     Layout.fillWidth: true
                     text: "Gesture control"; tone: Theme.live
-                    enabled: cam.connected && cam.capGesture
-                    checked: cam.gesture
-                    onToggled: (c) => cam.setGesture(c)
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsGesture
+                    checked: cam.trackingVM.gestureControl
+                    onToggled: (c) => cam.trackingVM.gestureControl = c
                 }
 
                 Text {
-                    text: "Open palm beside your face starts/stops tracking; L-shape zooms in/out. Recognized on-device."
+                    text: "Open palm beside your face starts/stops tracking; L-shape zooms in/out. Recognized on-device (optimal distance: 1.0–2.0 m)."
                     color: Theme.dimmer
                     font.family: Theme.sans
                     font.pixelSize: 12
@@ -153,16 +153,28 @@ RowLayout {
                     Layout.fillWidth: true
                     text: "Low-traffic mode while gestures on (recommended)"
                     tone: Theme.degraded
-                    enabled: cam.connected
-                    checked: cam.gestureLowTraffic
-                    onToggled: (c) => cam.gestureLowTraffic = c
+                    enabled: cam.connectionVM.connected
+                    checked: cam.trackingVM.lowTraffic
+                    onToggled: (c) => cam.trackingVM.lowTraffic = c
                 }
 
                 ActionButton {
-                    text: "Gesture test: pause app traffic 60 s"
-                    variant: "secondary"
-                    enabled: cam.connected
-                    onClicked: cam.gestureQuietTest()
+                    text: cam.trackingVM.gestureTestActive
+                          ? "Testing gestures (" + cam.trackingVM.gestureTestRemaining + "s remaining)…"
+                          : "Gesture test: pause app traffic 60 s"
+                    variant: cam.trackingVM.gestureTestActive ? "primary" : "secondary"
+                    enabled: cam.connectionVM.connected && !cam.trackingVM.gestureTestActive
+                    onClicked: cam.trackingVM.gestureQuietTest()
+                }
+
+                Text {
+                    visible: cam.trackingVM.gestureTestActive
+                    text: "Quiet test active: USB status polling is paused for " + cam.trackingVM.gestureTestRemaining + "s. Hold your open palm still next to your face (1.0–2.0 m away) to toggle AI tracking."
+                    color: Theme.accent
+                    font.family: Theme.sans
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
             }
         }
@@ -183,7 +195,7 @@ RowLayout {
                     Item { Layout.fillWidth: true }
                     Segmented {
                         Layout.preferredWidth: 140
-                        enabled: cam.connected && cam.trackingVM.supportsVoiceControl
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsVoiceControl
                         options: ["中文", "English"]
                         currentIndex: cam.trackingVM.voiceLanguage
                         onActivated: (i) => cam.trackingVM.voiceLanguage = i
@@ -194,7 +206,7 @@ RowLayout {
                     Layout.fillWidth: true
                     text: "Voice Control Master Switch"
                     tone: Theme.live
-                    enabled: cam.connected && cam.trackingVM.supportsVoiceControl
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsVoiceControl
                     checked: cam.trackingVM.voiceControlMaster
                     onToggled: (c) => cam.trackingVM.voiceControlMaster = c
                 }
@@ -204,7 +216,7 @@ RowLayout {
                     columns: 2
                     columnSpacing: 8
                     rowSpacing: 8
-                    enabled: cam.connected && cam.trackingVM.supportsVoiceControl && cam.trackingVM.voiceControlMaster
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsVoiceControl && cam.trackingVM.voiceControlMaster
                     opacity: enabled ? 1.0 : 0.4
 
                     ToggleChip {

@@ -141,7 +141,6 @@ private:
 
     static void sdkStatusTrampoline(void *param, const void *data);
 
-    std::shared_ptr<Device> m_dev;
     std::unique_ptr<Obsbot::ICameraDevice> m_cameraDevice;
     QString m_sn;
     QTimer *m_pollTimer = nullptr;

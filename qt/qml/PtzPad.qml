@@ -32,6 +32,20 @@ ColumnLayout {
         width: 44; height: 44
         opacity: enabled ? 1.0 : 0.4
 
+        function stopAutoRepeat() {
+            repeatDelayTimer.stop()
+            repeatTimer.stop()
+            if (!ab.center) {
+                cam.ptzVM.stop()
+            }
+        }
+
+        onEnabledChanged: {
+            if (!enabled) {
+                stopAutoRepeat()
+            }
+        }
+
         Rectangle {
             anchors.fill: parent
             radius: Theme.rControl
@@ -68,8 +82,46 @@ ColumnLayout {
         TapHandler {
             id: tap
             enabled: ab.enabled
-            onTapped: { ab._busy = true; ab.pressed() }
+            onPressedChanged: {
+                if (pressed) {
+                    ab._busy = true
+                    ab.pressed()
+                    if (!ab.center) {
+                        repeatDelayTimer.restart()
+                    }
+                } else {
+                    ab.stopAutoRepeat()
+                }
+            }
+            onCanceled: {
+                ab.stopAutoRepeat()
+            }
         }
+
+        Timer {
+            id: repeatDelayTimer
+            interval: 280
+            repeat: false
+            onTriggered: {
+                if (tap.pressed && ab.enabled) {
+                    repeatTimer.restart()
+                }
+            }
+        }
+
+        Timer {
+            id: repeatTimer
+            interval: 90
+            repeat: true
+            onTriggered: {
+                if (tap.pressed && ab.enabled) {
+                    ab.pressed()
+                } else {
+                    ab.stopAutoRepeat()
+                }
+            }
+        }
+
         Timer { id: abflash; interval: 800; onTriggered: ab._res = "none" }
         Connections {
             target: cam

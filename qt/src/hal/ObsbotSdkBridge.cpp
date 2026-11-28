@@ -97,6 +97,12 @@ void ObsbotSdkBridge::setDisconnectCallback(DisconnectCallback cb) {
     m_disconnectCb = std::move(cb);
 }
 
+void ObsbotSdkBridge::enableStatusCallback(bool enable) {
+    if (m_dev) {
+        m_dev->enableDevStatusCallback(enable);
+    }
+}
+
 void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     if (!param || !data) return;
     auto *self = static_cast<ObsbotSdkBridge *>(param);
@@ -245,7 +251,22 @@ int ObsbotSdkBridge::setTrackSpeed(int speedType) {
 
 int ObsbotSdkBridge::setGestureControl(bool on) {
     if (!m_dev) return -1;
-    return m_dev->aiSetGestureCtrlIndividualR(0x03, on);
+    int okCount = 0;
+    // 1. Dedicated switches (Tiny 2, Tiny 3 / Lite, Tail Air)
+    if (m_dev->aiSetGestureTargetSelectR(on) == 0) okCount++;
+    if (m_dev->aiSetGestureZoomR(on) == 0) okCount++;
+    // 2. Individual gesture switches
+    if (m_dev->aiSetGestureCtrlIndividualR(0, on) == 0) okCount++;
+    if (m_dev->aiSetGestureCtrlIndividualR(1, on) == 0) okCount++;
+    if (m_dev->aiSetGestureCtrlIndividualR(2, on) == 0) okCount++;
+    // 3. Modern parameter switches
+    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeGesture, on) == 0) okCount++;
+    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, on) == 0) okCount++;
+    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeZoom, on) == 0) okCount++;
+    // 4. Legacy UVC extension switch (Tiny 1, Tiny 4K)
+    if (m_dev->cameraSetGestureControlU(on, 0, on, 200) == 0) okCount++;
+
+    return (okCount > 0) ? 0 : -1;
 }
 
 int ObsbotSdkBridge::setVoiceControlState(int cmd, int state) {
@@ -272,12 +293,33 @@ int ObsbotSdkBridge::setImageParam(const QString &param, int value) {
     return -1;
 }
 
+int ObsbotSdkBridge::getImageParams(int &brightness, int &contrast, int &saturation, int &sharpness) {
+    if (!m_dev) return -1;
+    m_dev->cameraGetImageBrightnessR(brightness);
+    m_dev->cameraGetImageContrastR(contrast);
+    m_dev->cameraGetImageSaturationR(saturation);
+    m_dev->cameraGetImageSharpR(sharpness);
+    return RM_RET_OK;
+}
+
 int ObsbotSdkBridge::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
     if (!m_dev) return -1;
     const auto sdkMode = (mode == WhiteBalanceMode::Auto)
                              ? Device::DevWhiteBalanceAuto
                              : Device::DevWhiteBalanceManual;
     return m_dev->cameraSetWhiteBalanceR(sdkMode, tempKelvin);
+}
+
+int ObsbotSdkBridge::getWhiteBalance(WhiteBalanceMode &mode, int &tempKelvin) {
+    if (!m_dev) return -1;
+    Device::DevWhiteBalanceType wb_type = Device::DevWhiteBalanceAuto;
+    int32_t wb_param = 5000;
+    const int rc = m_dev->cameraGetWhiteBalanceR(wb_type, wb_param);
+    if (rc == RM_RET_OK) {
+        mode = (wb_type == Device::DevWhiteBalanceAuto) ? WhiteBalanceMode::Auto : WhiteBalanceMode::Manual;
+        tempKelvin = wb_param;
+    }
+    return rc;
 }
 
 int ObsbotSdkBridge::setExposureMode(int mode) {
@@ -320,14 +362,23 @@ int ObsbotSdkBridge::getHdr(bool &on) {
     return rc;
 }
 
-int ObsbotSdkBridge::saveHardwarePreset(int index) {
-    Q_UNUSED(index);
-    return 0;
+int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, const QString &name) {
+    if (!m_dev) return -1;
+    Device::PresetPosInfo info{};
+    info.id = index + 1;
+    info.pitch = static_cast<float>(pitchDeg);
+    info.yaw = static_cast<float>(yawDeg);
+    info.zoom = static_cast<float>(zoomRatio);
+    info.roll = 0.0f;
+    const QByteArray utf8Name = name.toUtf8();
+    info.name_len = qMin(static_cast<int>(utf8Name.size()), 63);
+    qstrncpy(info.name, utf8Name.constData(), sizeof(info.name));
+    return m_dev->aiAddGimbalPresetR(&info);
 }
 
 int ObsbotSdkBridge::recallHardwarePreset(int index) {
-    Q_UNUSED(index);
-    return 0;
+    if (!m_dev) return -1;
+    return m_dev->aiTrgGimbalPresetR(index + 1);
 }
 
 } // namespace Obsbot

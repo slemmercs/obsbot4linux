@@ -4,6 +4,7 @@
 #include "../service/EventBus.h"
 #include "../service/StateReconciler.h"
 #include <QMetaObject>
+#include <QTimer>
 
 namespace Obsbot {
 
@@ -15,10 +16,65 @@ TrackingViewModel::TrackingViewModel(CameraWorker *worker,
       m_worker(worker),
       m_reconciler(reconciler),
       m_caps(caps) {
+    m_pendingTimer = new QTimer(this);
+    m_pendingTimer->setSingleShot(true);
+    m_pendingTimer->setInterval(4000);
+    connect(m_pendingTimer, &QTimer::timeout, this, [this]() {
+        if (m_aiPending) {
+            m_aiPending = false;
+            emit aiPendingChanged();
+        }
+    });
+
     auto &bus = EventBus::instance();
     connect(&bus, &EventBus::telemetryReceived, this, &TrackingViewModel::onTelemetryReceived);
+    connect(&bus, &EventBus::connectionStateChanged, this, [this](ConnectionState state, const DeviceIdentity &) {
+        emit capabilitiesChanged();
+        if (state == ConnectionState::Connected) {
+            if (m_gestureControl && m_worker) {
+                QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
+                                          Q_ARG(bool, m_gestureControl),
+                                          Q_ARG(bool, m_lowTraffic));
+            }
+        } else {
+            if (m_gestureTestActive) {
+                m_gestureTestActive = false;
+                m_gestureTestRemaining = 0;
+                if (m_gestureTestTimer) m_gestureTestTimer->stop();
+                emit gestureTestChanged();
+            }
+        }
+    });
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &TrackingViewModel::capabilitiesChanged);
+        connect(m_caps, &CapabilityService::profileChanged, this, &TrackingViewModel::capabilitiesChanged);
+    }
+    if (m_reconciler) {
+        connect(m_reconciler, &StateReconciler::stateChanged, this, [this](ControlKey key, const ReconcileSnapshot &snap) {
+            if (key == ControlKey::AiTrackingMode) {
+                const bool pending = (snap.status == IntentStatus::Pending || snap.status == IntentStatus::Slow);
+                if (m_aiPending != pending) {
+                    m_aiPending = pending;
+                    emit aiPendingChanged();
+                }
+                const int mode = (snap.status == IntentStatus::RolledBack)
+                                     ? snap.confirmedValue.toInt()
+                                     : snap.displayValue.toInt();
+                if (m_aiMode != mode) {
+                    m_aiMode = mode;
+                    emit aiModeChanged();
+                }
+            }
+        });
+    }
+}
+
+QString TrackingViewModel::aiModeName() const {
+    switch (m_aiMode) {
+    case 0:  return QStringLiteral("Off");
+    case 2:  return QStringLiteral("Human tracking");
+    case 6:  return QStringLiteral("Switching…");
+    default: return QStringLiteral("Mode %1").arg(m_aiMode);
     }
 }
 
@@ -47,9 +103,16 @@ bool TrackingViewModel::supportsVoiceControl() const {
 }
 
 void TrackingViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
-    if (m_aiMode != telemetry.rawAiMode) {
-        m_aiMode = telemetry.rawAiMode;
-        emit aiModeChanged();
+    if (!m_reconciler) {
+        if (m_aiPending && (m_aiMode == telemetry.rawAiMode || telemetry.rawAiMode == 0 || telemetry.rawAiMode == 2)) {
+            m_aiPending = false;
+            if (m_pendingTimer) m_pendingTimer->stop();
+            emit aiPendingChanged();
+        }
+        if (m_aiMode != telemetry.rawAiMode) {
+            m_aiMode = telemetry.rawAiMode;
+            emit aiModeChanged();
+        }
     }
     if (m_faceFocus != telemetry.faceAutofocus) {
         m_faceFocus = telemetry.faceAutofocus;
@@ -92,8 +155,15 @@ void TrackingViewModel::applyTrackSpeedStatus(int speed) {
 
 void TrackingViewModel::setAiMode(int mode) {
     if (m_aiMode != mode) {
-        m_aiMode = mode;
-        emit aiModeChanged();
+        if (m_reconciler) {
+            m_reconciler->stageIntent(ControlKey::AiTrackingMode, mode, std::chrono::milliseconds(500), std::chrono::milliseconds(4000));
+        } else {
+            m_aiMode = mode;
+            m_aiPending = true;
+            emit aiPendingChanged();
+            if (m_pendingTimer) m_pendingTimer->start(4000);
+            emit aiModeChanged();
+        }
         if (m_worker) {
             QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
                                       Q_ARG(int, mode),
@@ -216,5 +286,33 @@ void TrackingViewModel::setVoiceUnlock(bool on) { setVoiceCommand(3, on); }
 void TrackingViewModel::setVoiceZoomIn(bool on) { setVoiceCommand(4, on); }
 void TrackingViewModel::setVoiceZoomOut(bool on) { setVoiceCommand(5, on); }
 void TrackingViewModel::setVoicePreset(bool on) { setVoiceCommand(6, on); }
+
+void TrackingViewModel::gestureQuietTest() {
+    if (m_gestureTestActive) return;
+    m_gestureTestActive = true;
+    m_gestureTestRemaining = 60;
+    emit gestureTestChanged();
+
+    if (!m_gestureTestTimer) {
+        m_gestureTestTimer = new QTimer(this);
+        m_gestureTestTimer->setInterval(1000);
+        connect(m_gestureTestTimer, &QTimer::timeout, this, [this]() {
+            if (m_gestureTestRemaining > 0) {
+                m_gestureTestRemaining--;
+                emit gestureTestChanged();
+            }
+            if (m_gestureTestRemaining <= 0) {
+                m_gestureTestActive = false;
+                m_gestureTestTimer->stop();
+                emit gestureTestChanged();
+            }
+        });
+    }
+    m_gestureTestTimer->start();
+
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdQuietMode", Qt::QueuedConnection, Q_ARG(int, 60));
+    }
+}
 
 } // namespace Obsbot

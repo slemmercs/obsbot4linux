@@ -1,4 +1,6 @@
 #include "StateReconciler.h"
+#include "EventBus.h"
+#include <QTimer>
 #include <cmath>
 
 namespace Obsbot {
@@ -6,6 +8,51 @@ namespace Obsbot {
 StateReconciler::StateReconciler(QObject *parent)
     : QObject(parent),
       m_clock([]() { return std::chrono::steady_clock::now(); }) {
+    auto &bus = EventBus::instance();
+    connect(&bus, &EventBus::telemetryReceived, this, [this](const DeviceTelemetry &telem) {
+        if (telem.runState != RunStatus::Unknown) {
+            onTelemetry(ControlKey::RunStatus, static_cast<int>(telem.runState), telem.timestamp);
+        }
+        onTelemetry(ControlKey::AiTrackingMode, telem.rawAiMode, telem.timestamp);
+        if (telem.zoomValid) {
+            onTelemetry(ControlKey::Zoom, telem.zoomRatio, telem.timestamp);
+        }
+        onTelemetry(ControlKey::FaceAutofocus, telem.faceAutofocus, telem.timestamp);
+        onTelemetry(ControlKey::HdrMode, telem.hdrActive, telem.timestamp);
+        if (telem.autoSleepSeconds >= 0) {
+            onTelemetry(ControlKey::AutoSleepTimer, telem.autoSleepSeconds, telem.timestamp);
+        }
+        if (telem.micDuringSleep >= 0) {
+            onTelemetry(ControlKey::MicDuringSleep, telem.micDuringSleep, telem.timestamp);
+        }
+        if (telem.aiTrackerSpeed > 0) {
+            onTelemetry(ControlKey::TrackingSpeed, telem.aiTrackerSpeed, telem.timestamp);
+        }
+    });
+
+    connect(&bus, &EventBus::commandExecuted, this, [this](const CommandResultEvent &event) {
+        FailureKind fail = event.success ? FailureKind::None : FailureKind::StateRejected;
+        for (auto it = m_intents.begin(); it != m_intents.end(); ++it) {
+            if (it.value().status == IntentStatus::Pending || it.value().status == IntentStatus::Slow) {
+                bool matches = false;
+                if (event.action.contains(QStringLiteral("ai"), Qt::CaseInsensitive) && it.key() == ControlKey::AiTrackingMode) matches = true;
+                else if ((event.action == QStringLiteral("wake") || event.action == QStringLiteral("sleep")) && it.key() == ControlKey::RunStatus) matches = true;
+                else if (event.action.contains(QStringLiteral("preset"), Qt::CaseInsensitive) && it.key() == ControlKey::PresetRecall) matches = true;
+                else if (event.action.contains(QStringLiteral("zoom"), Qt::CaseInsensitive) && it.key() == ControlKey::Zoom) matches = true;
+                else if (event.action.contains(QStringLiteral("hdr"), Qt::CaseInsensitive) && it.key() == ControlKey::HdrMode) matches = true;
+
+                if (matches) {
+                    onCommandCompleted(it.value().seq, event.success, fail, event.message);
+                    break;
+                }
+            }
+        }
+    });
+
+    auto *timer = new QTimer(this);
+    timer->setInterval(100);
+    connect(timer, &QTimer::timeout, this, [this]() { onTick(); });
+    timer->start();
 }
 
 StateReconciler::StateReconciler(ClockFn clock, QObject *parent)

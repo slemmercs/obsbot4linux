@@ -9,6 +9,8 @@ class CameraWorker;
 
 namespace Obsbot {
 
+class StateReconciler;
+
 class SystemViewModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool sleepOnExit READ sleepOnExit WRITE setSleepOnExit NOTIFY sleepOnExitChanged)
@@ -21,7 +23,7 @@ class SystemViewModel : public QObject {
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
 
 public:
-    explicit SystemViewModel(CameraWorker *worker = nullptr, QObject *parent = nullptr);
+    explicit SystemViewModel(CameraWorker *worker = nullptr, StateReconciler *reconciler = nullptr, QObject *parent = nullptr);
 
     bool sleepOnExit() const { return m_settings.sleepOnExit; }
     void setSleepOnExit(bool on);
@@ -65,6 +67,7 @@ private:
     void persist();
 
     CameraWorker *m_worker = nullptr;
+    StateReconciler *m_reconciler = nullptr;
     AppSettings m_settings;
     ConnectionState m_connState = ConnectionState::Disconnected;
     RunStatus m_runStatus = RunStatus::Unknown;

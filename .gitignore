@@ -26,6 +26,7 @@ gui/build/
 
 # Qt app build outputs
 qt/build/
+qt/build-*/
 
 # AppImage packaging artifacts
 qt/build-appimage/

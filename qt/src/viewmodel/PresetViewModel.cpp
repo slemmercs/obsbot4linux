@@ -1,8 +1,10 @@
 #include "PresetViewModel.h"
 #include "../CameraWorker.h"
+#include "../service/EventBus.h"
 #include "../service/PresetService.h"
 #include "../service/StateReconciler.h"
 #include <QMetaObject>
+#include <QTimer>
 #include <QVariantMap>
 
 namespace Obsbot {
@@ -19,10 +21,70 @@ PresetViewModel::PresetViewModel(CameraWorker *worker,
         connect(m_presets, &PresetService::presetChanged, this, [this](int, const CameraPreset &) {
             emit presetsChanged();
         });
+        connect(m_presets, &PresetService::presetsLoaded, this, [this]() {
+            emit presetsChanged();
+        });
     }
     if (m_worker) {
         connect(m_worker, &CameraWorker::presetCaptured, this, &PresetViewModel::onPresetCaptured);
     }
+    if (m_reconciler) {
+        connect(m_reconciler, &StateReconciler::stateChanged, this, [this](ControlKey key, const ReconcileSnapshot &snap) {
+            if (key == ControlKey::PresetRecall) {
+                if (snap.status == IntentStatus::Idle || snap.status == IntentStatus::RolledBack) {
+                    m_activePreset = -1;
+                    emit activePresetChanged();
+                }
+            }
+        });
+    }
+
+    auto &bus = EventBus::instance();
+    connect(&bus, &EventBus::connectionStateChanged, this, [this](ConnectionState s, const DeviceIdentity &identity) {
+        m_connected = (s == ConnectionState::Connected);
+        if (m_connected) {
+            if (m_presets) {
+                m_presets->setDeviceKey(identity.storageKey());
+                emit presetsChanged();
+            }
+            if (!m_hadDevice) {
+                m_hadDevice = true;
+                scheduleStartupPreset(QStringLiteral("startup"));
+            }
+        } else if (s == ConnectionState::Disconnected) {
+            m_hadDevice = false;
+        }
+    });
+
+    connect(&bus, &EventBus::telemetryReceived, this, [this](const DeviceTelemetry &telem) {
+        const bool nowAsleep = (telem.runState == RunStatus::Asleep);
+        if (m_wasAsleep && !nowAsleep) {
+            scheduleStartupPreset(QStringLiteral("wake"));
+        }
+        m_wasAsleep = nowAsleep;
+
+        const bool nowAi = (telem.rawAiMode == 2);
+        if (m_wasAi && !nowAi && m_aiReturnPreset > 0) {
+            const int target = m_aiReturnPreset - 1;
+            if (isPresetSet(target)) {
+                emit logMessage("cmd", QStringLiteral("ai off: returning to preset %1 (after settle delay)").arg(target + 1));
+                QTimer::singleShot(1500, this, [this, target]() {
+                    if (m_connected) go(target);
+                });
+            }
+        }
+        m_wasAi = nowAi;
+    });
+}
+
+void PresetViewModel::scheduleStartupPreset(const QString &why) {
+    if (m_startupPreset <= 0) return;
+    const int target = m_startupPreset - 1;
+    if (!isPresetSet(target)) return;
+    emit logMessage("cmd", QStringLiteral("%1: going to preset %2 (after gimbal settles)").arg(why).arg(target + 1));
+    QTimer::singleShot(2500, this, [this, target]() {
+        if (m_connected) go(target);
+    });
 }
 
 QVariantList PresetViewModel::presets() const {
@@ -83,6 +145,11 @@ void PresetViewModel::recall(int index) {
     const auto p = m_presets->getPreset(index);
     m_activePreset = index;
     emit activePresetChanged();
+
+    if (m_reconciler) {
+        m_reconciler->stageIntent(ControlKey::PresetRecall, index,
+                                 std::chrono::milliseconds(500), std::chrono::milliseconds(5000));
+    }
 
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdPresetGo", Qt::QueuedConnection,

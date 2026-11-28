@@ -24,6 +24,7 @@ public:
 
 signals:
     void capabilityChanged(Obsbot::ControlKey key, bool supported);
+    void profileChanged();
 
 private:
     void loadOverrides();

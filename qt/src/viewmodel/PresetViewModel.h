@@ -57,8 +57,11 @@ signals:
     void aiReturnPresetChanged();
     void presetsChanged();
     void presetRecalled(int index, int fov);
+    void logMessage(const QString &kind, const QString &message);
 
 private:
+    void scheduleStartupPreset(const QString &why);
+
     CameraWorker *m_worker = nullptr;
     StateReconciler *m_reconciler = nullptr;
     PresetService *m_presets = nullptr;
@@ -66,6 +69,10 @@ private:
     int m_activePreset = -1;
     int m_startupPreset = 0;
     int m_aiReturnPreset = 0;
+    bool m_connected = false;
+    bool m_hadDevice = false;
+    bool m_wasAsleep = false;
+    bool m_wasAi = false;
 };
 
 } // namespace Obsbot

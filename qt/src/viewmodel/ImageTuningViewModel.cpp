@@ -17,8 +17,12 @@ ImageTuningViewModel::ImageTuningViewModel(CameraWorker *worker,
       m_caps(caps) {
     auto &bus = EventBus::instance();
     connect(&bus, &EventBus::telemetryReceived, this, &ImageTuningViewModel::onTelemetryReceived);
+    connect(&bus, &EventBus::connectionStateChanged, this, [this](ConnectionState, const DeviceIdentity &) {
+        emit capabilitiesChanged();
+    });
     if (m_caps) {
         connect(m_caps, &CapabilityService::capabilityChanged, this, &ImageTuningViewModel::capabilitiesChanged);
+        connect(m_caps, &CapabilityService::profileChanged, this, &ImageTuningViewModel::capabilitiesChanged);
     }
 }
 

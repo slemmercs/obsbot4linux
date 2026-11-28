@@ -69,19 +69,22 @@ int main(int argc, char **argv) {
                              std::fprintf(stderr, "[%s] %s\n", qPrintable(k), qPrintable(m));
                          });
         QObject::connect(&controller, &CameraController::discoveryFinished, &app,
-                         [&](bool found) {
+                         [&](bool found, const QString &product, const QString &sn,
+                             const QString &fw, int enumId) {
                              if (found) {
                                  code = 0;
                                  std::fprintf(stdout,
                                      "[self-test] device: FOUND product=%s SN=%s fw=%s enum=%d\n",
-                                     qPrintable(controller.property("product").toString()),
-                                     qPrintable(controller.property("sn").toString()),
-                                     qPrintable(controller.property("firmware").toString()),
-                                     controller.property("enumId").toInt());
+                                     qPrintable(product.isEmpty() ? controller.connectionVM()->modelName() : product),
+                                     qPrintable(sn.isEmpty() ? controller.connectionVM()->serialNumber() : sn),
+                                     qPrintable(fw.isEmpty() ? controller.connectionVM()->firmwareVersion() : fw),
+                                     enumId != -1 ? enumId : controller.connectionVM()->enumId());
                              } else {
                                  std::fprintf(stdout, "[self-test] device: NO DEVICE (timeout %d ms)\n", waitMs);
                              }
-                             app.quit();
+                             QTimer::singleShot(300, &app, [&app]() {
+                                 app.quit();
+                             });
                          });
         // Safety net if discovery never reports back.
         QTimer::singleShot(waitMs + 3000, &app, [&]() {

@@ -23,6 +23,7 @@ public:
 
     virtual void setStatusCallback(StatusCallback cb) = 0;
     virtual void setDisconnectCallback(DisconnectCallback cb) = 0;
+    virtual void enableStatusCallback(bool enable) = 0;
 
     // Power & Sleep
     virtual int wake() = 0;
@@ -58,7 +59,9 @@ public:
 
     // Image & Exposure
     virtual int setImageParam(const QString &param, int value) = 0;
+    virtual int getImageParams(int &brightness, int &contrast, int &saturation, int &sharpness) = 0;
     virtual int setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) = 0;
+    virtual int getWhiteBalance(WhiteBalanceMode &mode, int &tempKelvin) = 0;
     virtual int setExposureMode(int mode) = 0;
     virtual int setExposureAbsolute(int shutterTime, bool autoEnabled) = 0;
     virtual int getExposureAbsolute(int &shutterTime, bool &autoEnabled) = 0;
@@ -67,7 +70,7 @@ public:
     virtual int getHdr(bool &on) = 0;
 
     // Presets
-    virtual int saveHardwarePreset(int index) = 0;
+    virtual int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0, const QString &name = QString()) = 0;
     virtual int recallHardwarePreset(int index) = 0;
 };
 

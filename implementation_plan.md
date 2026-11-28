@@ -98,6 +98,21 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 
 ---
 
+
+---
+
+## [Phase 5: Capability Gating, Gimbal Hold-To-Move & Preset Migration Fixes]
+- **Capability Gating on Tiny 3 Lite:** Connected `CapabilityService` directly to `EventBus::connectionStateChanged` and added `profileChanged` notification. Updated `ImageTuningViewModel`, `TrackingViewModel`, and `PtzViewModel` to notify `capabilitiesChanged` on device profile changes. Resolved disabled controls (Exposure, White Balance, AI Track, Face autofocus, etc.).
+- **Gimbal Hold-to-Move:** Added auto-repeat timers (`repeatDelayTimer: 280ms`, `repeatTimer: 90ms`) to `ArrowBtn` in `PtzPad.qml` with dead-man safety and pointer cancellation (`onCanceled`, `onPressedChanged`, and `onEnabledChanged` all call `stopAutoRepeat() -> cam.ptzVM.stop()`).
+- **Preset Migration & Hardware Storage:** In `PresetService.cpp`, implemented automatic migration of legacy presets from `obsbot4linux.json` into `presets.json` scoped to the connected device storage key. Wired `ObsbotSdkBridge::saveHardwarePreset` and `recallHardwarePreset` using `aiAddGimbalPresetR` and `aiTrgGimbalPresetR` for on-device persistence.
+- **Verification:** All 7 unit test suites pass (100%), and `./dist/OBSBOT4Linux-x86_64.AppImage --self-test` verified discovery, preset migration, and scheduled startup preset execution against physical hardware.
+
+## [Phase 6: Gesture Control Diagnostics, Tiny 3 Lite Compatibility & 60s Quiet Test UX]
+- **Low Traffic Mode Diagnosis:** Confirmed that periodic USB control endpoint polling (2–3s) causes bus traffic saturation on OBSBOT MCU pipelines, suppressing internal DSP/NPU gesture recognition. Low traffic mode duty-cycles status queries (~15s) while keeping video streaming and interactive user actions instant.
+- **Tiny 3 Lite Gesture Compatibility:** Discovered via `sdk-probe` that `cameraSetGestureControlU` fails (`rc = -1`) on Tiny 3 Lite. Updated `ObsbotSdkBridge::setGestureControl` to invoke dedicated switches (`aiSetGestureTargetSelectR`, `aiSetGestureZoomR`), individual gesture switches (`aiSetGestureCtrlIndividualR`), modern parameter switches (`aiSetGestureParaR`), and fall back to legacy `cameraSetGestureControlU`, returning success if any succeed.
+- **Gesture Settings Sync:** Connected `TrackingViewModel` to `CameraController` to initialize and persist `gesture` and `gestureLowTraffic` states, synchronizing across `SystemViewModel` and `AppSettings`. Automatically sends `cmdSetGesture` on camera connection if gesture control is saved as enabled.
+- **60s Gesture Quiet Test UX:** Added `gestureTestActive` and `gestureTestRemaining` countdown state to `TrackingViewModel` and updated `TrackingPage.qml` with dynamic button status (`"Testing gestures (58s remaining)…"`), auto-disable during test, and instructional guidance (optimal distance 1.0–2.0 m, open palm beside face).
+
 ## [Testing]
 
 1. **Unit Testing (`ctest`)**:
@@ -111,13 +126,19 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 ---
 
 ## [Testing Status]
-- **All 6/6 test suites passing 100% in Docker CTest**:
+- **All 7/7 test suites passing 100% in Docker CTest**:
   1. `settings_roundtrip` (PASS)
   2. `state_reconciler` (PASS)
   3. `mock_camera_device` (PASS)
   4. `preset_service` (PASS)
   5. `system_viewmodel` (PASS)
   6. `preview_viewmodel` (PASS)
+  7. `tracking_viewmodel` (PASS)
+
+- **Live Hardware Self-Test Verification**:
+  - Ran `./dist/OBSBOT4Linux-x86_64.AppImage --self-test` on host with connected OBSBOT Tiny 3 Lite.
+  - Device identified: `product=Tiny3Lite SN=RMOWUHI2033OPC fw=6.5.11.1 enum=19`.
+  - Clean discovery, telemetry handshake, and graceful teardown confirmed.
 - **Standalone AppImage Packaging**:
   - Successfully built via `./build-in-docker.sh` (`dist/OBSBOT4Linux-x86_64.AppImage`).
 - **Live Hardware Verification**:

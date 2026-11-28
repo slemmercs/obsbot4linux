@@ -26,6 +26,7 @@ public:
 
     void setStatusCallback(StatusCallback cb) override;
     void setDisconnectCallback(DisconnectCallback cb) override;
+    void enableStatusCallback(bool enable) override;
 
     int wake() override;
     int sleep() override;
@@ -55,7 +56,9 @@ public:
     int setVoiceControlLanguage(int lang) override;
 
     int setImageParam(const QString &param, int value) override;
+    int getImageParams(int &brightness, int &contrast, int &saturation, int &sharpness) override;
     int setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) override;
+    int getWhiteBalance(WhiteBalanceMode &mode, int &tempKelvin) override;
     int setExposureMode(int mode) override;
     int setExposureAbsolute(int shutterTime, bool autoEnabled) override;
     int getExposureAbsolute(int &shutterTime, bool &autoEnabled) override;
@@ -63,7 +66,7 @@ public:
     int setHdr(bool on) override;
     int getHdr(bool &on) override;
 
-    int saveHardwarePreset(int index) override;
+    int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0, const QString &name = QString()) override;
     int recallHardwarePreset(int index) override;
 
 private:

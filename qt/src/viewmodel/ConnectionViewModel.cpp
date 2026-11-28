@@ -19,6 +19,20 @@ ConnectionViewModel::ConnectionViewModel(CameraWorker *worker,
     connect(&bus, &EventBus::connectionStateChanged, this, &ConnectionViewModel::onConnectionStateChanged);
     connect(&bus, &EventBus::deviceLost, this, &ConnectionViewModel::onDeviceLost);
     connect(&bus, &EventBus::telemetryReceived, this, &ConnectionViewModel::onTelemetryReceived);
+
+    if (m_reconciler) {
+        connect(m_reconciler, &StateReconciler::stateChanged, this, [this](ControlKey key, const ReconcileSnapshot &snap) {
+            if (key == ControlKey::RunStatus) {
+                RunStatus targetStatus = (snap.status == IntentStatus::RolledBack)
+                                             ? static_cast<RunStatus>(snap.confirmedValue.toInt())
+                                             : static_cast<RunStatus>(snap.displayValue.toInt());
+                if (m_runStatus != targetStatus) {
+                    m_runStatus = targetStatus;
+                    emit sleepingChanged();
+                }
+            }
+        });
+    }
 }
 
 void ConnectionViewModel::onConnectionStateChanged(ConnectionState state, const DeviceIdentity &identity) {
@@ -52,12 +66,20 @@ void ConnectionViewModel::onTelemetryReceived(const DeviceTelemetry &telem) {
 }
 
 void ConnectionViewModel::wake() {
+    if (m_reconciler) {
+        m_reconciler->stageIntent(ControlKey::RunStatus, static_cast<int>(RunStatus::Awake),
+                                 std::chrono::milliseconds(500), std::chrono::milliseconds(3000));
+    }
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdWake", Qt::QueuedConnection);
     }
 }
 
 void ConnectionViewModel::sleep() {
+    if (m_reconciler) {
+        m_reconciler->stageIntent(ControlKey::RunStatus, static_cast<int>(RunStatus::Asleep),
+                                 std::chrono::milliseconds(500), std::chrono::milliseconds(3000));
+    }
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdSleep", Qt::QueuedConnection);
     }

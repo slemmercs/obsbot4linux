@@ -16,9 +16,10 @@ const struct { int secs; const char *label; } kAutoSleep[] = {
 constexpr int kPowerSettleDelayMs = 1200;
 } // namespace
 
-SystemViewModel::SystemViewModel(CameraWorker *worker, QObject *parent)
+SystemViewModel::SystemViewModel(CameraWorker *worker, StateReconciler *reconciler, QObject *parent)
     : QObject(parent),
       m_worker(worker),
+      m_reconciler(reconciler),
       m_settings(Settings::load()) {
     auto &bus = EventBus::instance();
     connect(&bus, &EventBus::connectionStateChanged, this, &SystemViewModel::onConnectionStateChanged);
