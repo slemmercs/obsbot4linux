@@ -35,16 +35,42 @@ bool PtzViewModel::supportsFov() const {
 }
 
 void PtzViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
+    if (m_zoomValid != telemetry.zoomValid) {
+        m_zoomValid = telemetry.zoomValid;
+        emit zoomChanged();
+    }
     if (telemetry.zoomValid && std::abs(m_zoom - telemetry.zoomRatio) > 0.01) {
         m_zoom = telemetry.zoomRatio;
         emit zoomChanged();
     }
 }
 
+void PtzViewModel::setMoveStepDeg(int deg) {
+    if (m_moveStepDeg != deg) {
+        m_moveStepDeg = deg;
+        emit moveStepDegChanged();
+    }
+}
+
+void PtzViewModel::setSpeedMode(int mode) {
+    if (m_speedMode != mode) {
+        m_speedMode = mode;
+        emit speedModeChanged();
+    }
+}
+
+double PtzViewModel::speedValue() const {
+    return m_speedMode == 1 ? 30.0 : 20.0;
+}
+
 void PtzViewModel::center() {
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdCenter", Qt::QueuedConnection);
     }
+}
+
+void PtzViewModel::nudge(int dir) {
+    nudge(dir, static_cast<double>(m_moveStepDeg), speedValue());
 }
 
 void PtzViewModel::nudge(int dir, double stepDeg, double speed) {
@@ -66,6 +92,13 @@ void PtzViewModel::velocity(double pitchSpeed, double yawSpeed) {
     }
 }
 
+void PtzViewModel::velocityFraction(double pitchFrac, double yawFrac) {
+    pitchFrac = std::clamp(pitchFrac, -1.0, 1.0);
+    yawFrac = std::clamp(yawFrac, -1.0, 1.0);
+    const double maxSpeed = speedValue();
+    velocity(pitchFrac * maxSpeed, yawFrac * maxSpeed);
+}
+
 void PtzViewModel::stop() {
     if (m_worker) {
         m_ptzMoving = false;
@@ -82,6 +115,18 @@ void PtzViewModel::setZoom(double delta, bool absolute, double absVal) {
                                   Q_ARG(double, absVal),
                                   Q_ARG(QString, QStringLiteral("zoom")));
     }
+}
+
+void PtzViewModel::zoomIn() {
+    setZoom(0.1, false, 0.0);
+}
+
+void PtzViewModel::zoomOut() {
+    setZoom(-0.1, false, 0.0);
+}
+
+void PtzViewModel::zoomReset() {
+    setZoom(0.0, true, 1.0);
 }
 
 void PtzViewModel::setFovIndex(int idx) {

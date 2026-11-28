@@ -69,10 +69,10 @@ RowLayout {
                     ToggleChip {
                         Layout.fillWidth: true
                         text: "AI Track"; tone: Theme.busy
-                        enabled: cam.connected && cam.capAi
+                        enabled: cam.connected && cam.trackingVM.supportsAiTracking
                         busy: cam.aiPending
-                        checked: cam.aiTracking
-                        onToggled: (c) => cam.setAiTracking(c)
+                        checked: cam.trackingVM.aiTracking
+                        onToggled: (c) => cam.trackingVM.aiTracking = c
                     }
                     ToggleChip {
                         Layout.fillWidth: true
@@ -88,10 +88,10 @@ RowLayout {
                     SectionLabel { text: "Framing target"; Layout.preferredWidth: 110 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && cam.capAi
+                        enabled: cam.connected && cam.trackingVM.supportsFraming
                         options: ["Full body", "Upper body", "Close-up / Head"]
-                        currentIndex: cam.trackingFraming
-                        onActivated: (i) => cam.trackingFraming = i
+                        currentIndex: cam.trackingVM.framingIndex
+                        onActivated: (i) => cam.trackingVM.framingIndex = i
                     }
                 }
 
@@ -111,9 +111,9 @@ RowLayout {
                 ToggleChip {
                     Layout.fillWidth: true
                     text: "Face autofocus"; tone: Theme.live
-                    enabled: cam.connected && cam.capFace
-                    checked: cam.faceFocus
-                    onToggled: (c) => cam.setFaceFocus(c)
+                    enabled: cam.connected && cam.trackingVM.supportsFaceFocus
+                    checked: cam.trackingVM.faceFocus
+                    onToggled: (c) => cam.trackingVM.faceFocus = c
                 }
 
                 KeyValue { key: "tracking mode"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }

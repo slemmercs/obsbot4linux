@@ -85,6 +85,32 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_imageVM = new Obsbot::ImageTuningViewModel(m_worker, m_reconciler, m_caps, this);
     m_presetVM = new Obsbot::PresetViewModel(m_worker, m_reconciler, m_presetService, this);
 
+    m_ptzVM->setMoveStepDeg(m_settings.moveStepDeg);
+    m_ptzVM->setSpeedMode(m_settings.speedMode);
+    m_ptzVM->setFovIndex(m_settings.fovIndex);
+
+    connect(m_ptzVM, &Obsbot::PtzViewModel::moveStepDegChanged, this, [this]() {
+        if (m_settings.moveStepDeg != m_ptzVM->moveStepDeg()) {
+            m_settings.moveStepDeg = m_ptzVM->moveStepDeg();
+            persist();
+            emit settingsChanged();
+        }
+    });
+    connect(m_ptzVM, &Obsbot::PtzViewModel::speedModeChanged, this, [this]() {
+        if (m_settings.speedMode != m_ptzVM->speedMode()) {
+            m_settings.speedMode = m_ptzVM->speedMode();
+            persist();
+            emit settingsChanged();
+        }
+    });
+    connect(m_ptzVM, &Obsbot::PtzViewModel::fovIndexChanged, this, [this]() {
+        if (m_settings.fovIndex != m_ptzVM->fovIndex()) {
+            m_settings.fovIndex = m_ptzVM->fovIndex();
+            persist();
+            emit settingsChanged();
+        }
+    });
+
     connect(m_caps, &Obsbot::CapabilityService::capabilityChanged, this, [this](Obsbot::ControlKey, bool) {
         emit imageChanged();
         emit aiChanged();
@@ -236,12 +262,14 @@ void CameraController::persist() {
 // Persisted setters
 // ---------------------------------------------------------------------------
 void CameraController::setMoveStepDeg(int deg) {
+    if (m_ptzVM) m_ptzVM->setMoveStepDeg(deg);
     if (deg == m_settings.moveStepDeg) return;
     m_settings.moveStepDeg = deg;
     persist();
     emit settingsChanged();
 }
 void CameraController::setSpeedMode(int mode) {
+    if (m_ptzVM) m_ptzVM->setSpeedMode(mode);
     if (mode == m_settings.speedMode) return;
     m_settings.speedMode = mode;
     persist();
@@ -320,6 +348,7 @@ void CameraController::resetImageDefaults() {
 }
 void CameraController::setFovIndex(int idx) {
     if (idx < 0 || idx > 2) return;
+    if (m_ptzVM) m_ptzVM->setFovIndex(idx);
     if (idx != m_settings.fovIndex) {
         m_settings.fovIndex = idx;
         persist();
@@ -420,32 +449,45 @@ void CameraController::onWhiteBalanceParams(int mode, int tempK) {
 // ---------------------------------------------------------------------------
 // User actions
 // ---------------------------------------------------------------------------
-void CameraController::wake() { QMetaObject::invokeMethod(m_worker, "cmdWake", Qt::QueuedConnection); }
-void CameraController::sleep() { QMetaObject::invokeMethod(m_worker, "cmdSleep", Qt::QueuedConnection); }
-void CameraController::center() { QMetaObject::invokeMethod(m_worker, "cmdCenter", Qt::QueuedConnection); }
+void CameraController::wake() {
+    if (m_connVM) m_connVM->wake();
+    else QMetaObject::invokeMethod(m_worker, "cmdWake", Qt::QueuedConnection);
+}
+void CameraController::sleep() {
+    if (m_connVM) m_connVM->sleep();
+    else QMetaObject::invokeMethod(m_worker, "cmdSleep", Qt::QueuedConnection);
+}
+void CameraController::center() {
+    if (m_ptzVM) m_ptzVM->center();
+    else QMetaObject::invokeMethod(m_worker, "cmdCenter", Qt::QueuedConnection);
+}
 
 void CameraController::nudge(int dir) {
-    QMetaObject::invokeMethod(m_worker, "cmdNudge", Qt::QueuedConnection,
-                              Q_ARG(int, dir),
-                              Q_ARG(double, static_cast<double>(m_settings.moveStepDeg)),
-                              Q_ARG(double, speedValue()));
+    if (m_ptzVM) m_ptzVM->nudge(dir);
+    else QMetaObject::invokeMethod(m_worker, "cmdNudge", Qt::QueuedConnection,
+                                  Q_ARG(int, dir),
+                                  Q_ARG(double, static_cast<double>(m_settings.moveStepDeg)),
+                                  Q_ARG(double, speedValue()));
 }
 
 void CameraController::zoomIn() {
-    QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                              Q_ARG(double, 0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
-                              Q_ARG(QString, QStringLiteral("zoom in")));
+    if (m_ptzVM) m_ptzVM->zoomIn();
+    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
+                                  Q_ARG(double, 0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
+                                  Q_ARG(QString, QStringLiteral("zoom in")));
 }
 void CameraController::zoomOut() {
-    QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                              Q_ARG(double, -0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
-                              Q_ARG(QString, QStringLiteral("zoom out")));
+    if (m_ptzVM) m_ptzVM->zoomOut();
+    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
+                                  Q_ARG(double, -0.1), Q_ARG(bool, false), Q_ARG(double, 0.0),
+                                  Q_ARG(QString, QStringLiteral("zoom out")));
 }
 void CameraController::zoomReset() {
     // Absolute reset — succeeds even if the getter momentarily fails (#10).
-    QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
-                              Q_ARG(double, 0.0), Q_ARG(bool, true), Q_ARG(double, 1.0),
-                              Q_ARG(QString, QStringLiteral("zoom 1x")));
+    if (m_ptzVM) m_ptzVM->zoomReset();
+    else QMetaObject::invokeMethod(m_worker, "cmdZoom", Qt::QueuedConnection,
+                                  Q_ARG(double, 0.0), Q_ARG(bool, true), Q_ARG(double, 1.0),
+                                  Q_ARG(QString, QStringLiteral("zoom 1x")));
 }
 
 void CameraController::setAiTracking(bool on) {
@@ -475,6 +517,10 @@ void CameraController::setFaceFocus(bool on) {
 }
 
 void CameraController::gimbalVelocity(double pitchFrac, double yawFrac) {
+    if (m_ptzVM) {
+        m_ptzVM->velocityFraction(pitchFrac, yawFrac);
+        return;
+    }
     pitchFrac = pitchFrac < -1.0 ? -1.0 : (pitchFrac > 1.0 ? 1.0 : pitchFrac);
     yawFrac = yawFrac < -1.0 ? -1.0 : (yawFrac > 1.0 ? 1.0 : yawFrac);
     const double maxSpeed = speedValue();   // reuse the Slow/Medium reference speed, deg/s
@@ -483,7 +529,8 @@ void CameraController::gimbalVelocity(double pitchFrac, double yawFrac) {
 }
 
 void CameraController::gimbalStop() {
-    QMetaObject::invokeMethod(m_worker, "cmdGimbalStop", Qt::QueuedConnection);
+    if (m_ptzVM) m_ptzVM->stop();
+    else QMetaObject::invokeMethod(m_worker, "cmdGimbalStop", Qt::QueuedConnection);
 }
 
 void CameraController::setGesture(bool on) {

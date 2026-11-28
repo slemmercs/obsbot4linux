@@ -126,7 +126,7 @@ ColumnLayout {
                         velocityTick.start()   // begin sending continuous velocity
                     } else {
                         velocityTick.stop()
-                        cam.gimbalStop()        // stop-on-release: immediate, unconditional
+                        cam.ptzVM.stop()        // stop-on-release: immediate, unconditional
                         knob.x = knob.homeX     // spring back (animated)
                         knob.y = knob.homeY
                     }
@@ -148,7 +148,7 @@ ColumnLayout {
                 // Small deadzone so tiny jitter near center doesn't creep the gimbal.
                 if (Math.abs(fracX) < 0.12) fracX = 0
                 if (Math.abs(fracY) < 0.12) fracY = 0
-                cam.gimbalVelocity(fracY, fracX)   // (pitchFrac, yawFrac) — see PtzPad sign notes below
+                cam.ptzVM.velocityFraction(fracY, fracX)   // (pitchFrac, yawFrac) — see PtzPad sign notes below
             }
         }
 
@@ -165,15 +165,15 @@ ColumnLayout {
         columns: 3; rowSpacing: 6; columnSpacing: 6
 
         Item { width: 44; height: 44 }
-        ArrowBtn { dir: 0; glyph: "↑"; enabled: root.enabled; onPressed: { cam.nudge(0); root._bump(0, -18) } }
+        ArrowBtn { dir: 0; glyph: "↑"; enabled: root.enabled; onPressed: { cam.ptzVM.nudge(0); root._bump(0, -18) } }
         Item { width: 44; height: 44 }
 
-        ArrowBtn { dir: 2; glyph: "←"; enabled: root.enabled; onPressed: { cam.nudge(2); root._bump(-18, 0) } }
-        ArrowBtn { center: true; glyph: "⊙"; enabled: root.enabled; onPressed: cam.center() }
-        ArrowBtn { dir: 3; glyph: "→"; enabled: root.enabled; onPressed: { cam.nudge(3); root._bump(18, 0) } }
+        ArrowBtn { dir: 2; glyph: "←"; enabled: root.enabled; onPressed: { cam.ptzVM.nudge(2); root._bump(-18, 0) } }
+        ArrowBtn { center: true; glyph: "⊙"; enabled: root.enabled; onPressed: cam.ptzVM.center() }
+        ArrowBtn { dir: 3; glyph: "→"; enabled: root.enabled; onPressed: { cam.ptzVM.nudge(3); root._bump(18, 0) } }
 
         Item { width: 44; height: 44 }
-        ArrowBtn { dir: 1; glyph: "↓"; enabled: root.enabled; onPressed: { cam.nudge(1); root._bump(0, 18) } }
+        ArrowBtn { dir: 1; glyph: "↓"; enabled: root.enabled; onPressed: { cam.ptzVM.nudge(1); root._bump(0, 18) } }
         Item { width: 44; height: 44 }
     }
 }

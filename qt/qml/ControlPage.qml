@@ -32,30 +32,30 @@ RowLayout {
                 ActionButton {
                     text: "Wake"; variant: "secondary"; action: "wake"
                     enabled: cam.connected
-                    active: cam.connected && !cam.asleep; tone: Theme.live
-                    onClicked: cam.wake()
+                    active: cam.connected && !cam.connectionVM.sleeping; tone: Theme.live
+                    onClicked: cam.connectionVM.wake()
                 }
                 ActionButton {
                     text: "Sleep"; variant: "secondary"; action: "sleep"
                     enabled: cam.connected
-                    active: cam.connected && cam.asleep; tone: Theme.degraded
-                    onClicked: cam.sleep()
+                    active: cam.connected && cam.connectionVM.sleeping; tone: Theme.degraded
+                    onClicked: cam.connectionVM.sleep()
                 }
                 ActionButton {
                     text: "Center"; variant: "secondary"; action: "center"
                     enabled: cam.connected
-                    onClicked: cam.center()
+                    onClicked: cam.ptzVM.center()
                 }
                 Item { Layout.fillWidth: true }
                 SectionLabel { text: "Zoom"; Layout.alignment: Qt.AlignVCenter }
                 Stepper {
                     enabled: cam.connected
-                    valueText: cam.zoomValid ? cam.zoom.toFixed(2) + "x" : "—"
+                    valueText: cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x" : "—"
                     decAction: "zoom out"; incAction: "zoom in"
                     showReset: true
-                    onDecrement: cam.zoomOut()
-                    onIncrement: cam.zoomIn()
-                    onReset: cam.zoomReset()
+                    onDecrement: cam.ptzVM.zoomOut()
+                    onIncrement: cam.ptzVM.zoomIn()
+                    onReset: cam.ptzVM.zoomReset()
                 }
             }
         }
@@ -87,7 +87,7 @@ RowLayout {
                     valueColor: cam.runState === 1 ? Theme.live : cam.runState === 2 ? Theme.degraded : Theme.dimmer
                     unknown: !cam.connected
                 }
-                KeyValue { key: "zoom"; value: cam.zoomValid ? cam.zoom.toFixed(2) + "x  (1.0–2.0)" : "—"; unknown: !cam.zoomValid }
+                KeyValue { key: "zoom"; value: cam.ptzVM.zoomValid ? cam.ptzVM.zoom.toFixed(2) + "x  (1.0–2.0)" : "—"; unknown: !cam.ptzVM.zoomValid }
                 KeyValue { key: "AI / track"; value: cam.connected ? cam.aiModeName : "—"; unknown: !cam.connected }
                 KeyValue { key: "video fps"; value: (cam.connected && cam.fps > 0) ? cam.fps + " fps" : "—"; unknown: !(cam.connected && cam.fps > 0) }
                 KeyValue { key: "preview res"; value: cam.previewRes; valueColor: Theme.accentSoft }
@@ -126,8 +126,8 @@ RowLayout {
                         Segmented {
                             Layout.fillWidth: true
                             options: ["2°", "5°", "10°"]
-                            currentIndex: cam.moveStepDeg === 2 ? 0 : cam.moveStepDeg === 10 ? 2 : 1
-                            onActivated: (i) => cam.moveStepDeg = (i === 0 ? 2 : i === 2 ? 10 : 5)
+                            currentIndex: cam.ptzVM.moveStepDeg === 2 ? 0 : cam.ptzVM.moveStepDeg === 10 ? 2 : 1
+                            onActivated: (i) => cam.ptzVM.moveStepDeg = (i === 0 ? 2 : i === 2 ? 10 : 5)
                         }
                     }
                     RowLayout {
@@ -136,8 +136,8 @@ RowLayout {
                         Segmented {
                             Layout.fillWidth: true
                             options: ["Slow", "Medium"]
-                            currentIndex: cam.speedMode
-                            onActivated: (i) => cam.speedMode = i
+                            currentIndex: cam.ptzVM.speedMode
+                            onActivated: (i) => cam.ptzVM.speedMode = i
                         }
                     }
                     RowLayout {
@@ -145,10 +145,10 @@ RowLayout {
                         SectionLabel { text: "FOV"; Layout.preferredWidth: 46 }
                         Segmented {
                             Layout.fillWidth: true
-                            enabled: cam.connected && cam.capFov
+                            enabled: cam.connected && cam.ptzVM.supportsFov
                             options: ["Wide", "Med", "Narrow"]
-                            currentIndex: cam.fovIndex
-                            onActivated: (i) => cam.fovIndex = i
+                            currentIndex: cam.ptzVM.fovIndex
+                            onActivated: (i) => cam.ptzVM.fovIndex = i
                         }
                     }
 
@@ -157,18 +157,18 @@ RowLayout {
                         ToggleChip {
                             Layout.fillWidth: true
                             text: "AI Track"; tone: Theme.busy
-                            enabled: cam.connected && cam.capAi
+                            enabled: cam.connected && cam.trackingVM.supportsAiTracking
                             busy: cam.aiPending
-                            checked: cam.aiTracking
-                            onToggled: (c) => cam.setAiTracking(c)
+                            checked: cam.trackingVM.aiTracking
+                            onToggled: (c) => cam.trackingVM.aiTracking = c
                         }
                         ToggleChip {
                             Layout.fillWidth: true
                             text: "Face autofocus"; tone: Theme.live
-                            enabled: cam.connected && cam.capFace
+                            enabled: cam.connected && cam.trackingVM.supportsFaceFocus
                             busy: cam.aiPending
-                            checked: cam.faceFocus
-                            onToggled: (c) => cam.setFaceFocus(c)
+                            checked: cam.trackingVM.faceFocus
+                            onToggled: (c) => cam.trackingVM.faceFocus = c
                         }
                     }
 
@@ -177,10 +177,10 @@ RowLayout {
                         SectionLabel { text: "Framing"; Layout.preferredWidth: 46 }
                         Segmented {
                             Layout.fillWidth: true
-                            enabled: cam.connected && cam.capAi
+                            enabled: cam.connected && cam.trackingVM.supportsFraming
                             options: ["Full", "Upper", "Close-up"]
-                            currentIndex: cam.trackingFraming
-                            onActivated: (i) => cam.trackingFraming = i
+                            currentIndex: cam.trackingVM.framingIndex
+                            onActivated: (i) => cam.trackingVM.framingIndex = i
                         }
                     }
 

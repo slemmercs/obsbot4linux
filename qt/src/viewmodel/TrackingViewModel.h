@@ -13,6 +13,7 @@ class StateReconciler;
 class TrackingViewModel : public QObject {
     Q_OBJECT
     Q_PROPERTY(int aiMode READ aiMode WRITE setAiMode NOTIFY aiModeChanged)
+    Q_PROPERTY(bool aiTracking READ aiTracking WRITE setAiTracking NOTIFY aiModeChanged)
     Q_PROPERTY(int framingIndex READ framingIndex WRITE setFramingIndex NOTIFY framingIndexChanged)
     Q_PROPERTY(int trackSpeed READ trackSpeed WRITE setTrackSpeed NOTIFY trackSpeedChanged)
     Q_PROPERTY(bool faceFocus READ faceFocus WRITE setFaceFocus NOTIFY faceFocusChanged)
@@ -46,6 +47,9 @@ public:
 
     int aiMode() const { return m_aiMode; }
     void setAiMode(int mode);
+
+    bool aiTracking() const { return m_aiMode > 0; }
+    void setAiTracking(bool on) { setAiMode(on ? 2 : 0); }
 
     int framingIndex() const { return m_framingIndex; }
     void setFramingIndex(int idx);
