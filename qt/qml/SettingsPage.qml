@@ -64,8 +64,8 @@ Item {
                 Segmented {
                     Layout.alignment: Qt.AlignLeft
                     options: ["None", "P1", "P2", "P3"]
-                    currentIndex: cam.startupPreset
-                    onActivated: (i) => cam.startupPreset = i
+                    currentIndex: cam.presetVM.startupPreset
+                    onActivated: (i) => cam.presetVM.startupPreset = i
                 }
             }
         }
@@ -88,8 +88,8 @@ Item {
                 Segmented {
                     Layout.alignment: Qt.AlignLeft
                     options: ["None", "P1", "P2", "P3"]
-                    currentIndex: cam.aiReturnPreset
-                    onActivated: (i) => cam.aiReturnPreset = i
+                    currentIndex: cam.presetVM.aiReturnPreset
+                    onActivated: (i) => cam.presetVM.aiReturnPreset = i
                 }
             }
         }

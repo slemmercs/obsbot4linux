@@ -55,7 +55,14 @@ int main(int argc, char **argv) {
     CHECK(pA2.pitchDeg == 10.5);
     CHECK(pA2.yawDeg == -20.0);
 
-    // 3. Post-wake delay timing logic
+    // 3. Rename and hasPresets
+    CHECK(service.hasPresets());
+    CHECK(!service.hasPresets(QStringLiteral("NonExistentCamera")));
+    service.renamePreset(0, QStringLiteral("Desk Renamed"));
+    auto pRenamed = service.getPreset(0);
+    CHECK(pRenamed.name == QStringLiteral("Desk Renamed"));
+
+    // 4. Post-wake delay timing logic
     auto simTime = std::chrono::steady_clock::time_point{5000s};
     CHECK(service.remainingWakeDelayMs(simTime) == 0);
 

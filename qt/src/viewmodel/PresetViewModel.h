@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QVariantList>
 
 class CameraWorker;
 
@@ -11,6 +12,7 @@ class StateReconciler;
 
 class PresetViewModel : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QVariantList presets READ presets NOTIFY presetsChanged)
     Q_PROPERTY(int activePreset READ activePreset NOTIFY activePresetChanged)
     Q_PROPERTY(int startupPreset READ startupPreset WRITE setStartupPreset NOTIFY startupPresetChanged)
     Q_PROPERTY(int aiReturnPreset READ aiReturnPreset WRITE setAiReturnPreset NOTIFY aiReturnPresetChanged)
@@ -23,6 +25,8 @@ public:
                             StateReconciler *reconciler,
                             PresetService *presets,
                             QObject *parent = nullptr);
+
+    QVariantList presets() const;
 
     int activePreset() const { return m_activePreset; }
     int startupPreset() const { return m_startupPreset; }
@@ -40,13 +44,19 @@ public:
 public slots:
     void save(int index);
     void recall(int index);
+    void go(int index);
     void clear(int index);
+    void rename(int index, const QString &name);
+    void saveCurrentToNextEmpty();
+
+    void onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov);
 
 signals:
     void activePresetChanged();
     void startupPresetChanged();
     void aiReturnPresetChanged();
     void presetsChanged();
+    void presetRecalled(int index, int fov);
 
 private:
     CameraWorker *m_worker = nullptr;

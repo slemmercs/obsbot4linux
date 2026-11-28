@@ -3,6 +3,7 @@
 #include "../service/PresetService.h"
 #include "../service/StateReconciler.h"
 #include <QMetaObject>
+#include <QVariantMap>
 
 namespace Obsbot {
 
@@ -19,6 +20,29 @@ PresetViewModel::PresetViewModel(CameraWorker *worker,
             emit presetsChanged();
         });
     }
+    if (m_worker) {
+        connect(m_worker, &CameraWorker::presetCaptured, this, &PresetViewModel::onPresetCaptured);
+    }
+}
+
+QVariantList PresetViewModel::presets() const {
+    QVariantList out;
+    for (int i = 0; i < 3; ++i) {
+        const auto p = m_presets ? m_presets->getPreset(i) : CameraPreset{};
+        QVariantMap m;
+        m["index"] = i;
+        m["set"] = p.set;
+        m["name"] = p.name.isEmpty() ? QStringLiteral("Preset %1").arg(i + 1) : p.name;
+        m["pan"] = p.yawDeg;
+        m["tilt"] = p.pitchDeg;
+        m["zoom"] = p.zoomRatio;
+        m["fov"] = p.fov;
+        m["summary"] = p.set ? QStringLiteral("pan %1° · tilt %2° · %3x")
+                                   .arg(p.yawDeg, 0, 'f', 0).arg(p.pitchDeg, 0, 'f', 0).arg(p.zoomRatio, 0, 'f', 2)
+                             : QStringLiteral("Empty slot");
+        out.append(m);
+    }
+    return out;
 }
 
 bool PresetViewModel::isPresetSet(int index) const {
@@ -50,6 +74,10 @@ void PresetViewModel::save(int index) {
     }
 }
 
+void PresetViewModel::go(int index) {
+    recall(index);
+}
+
 void PresetViewModel::recall(int index) {
     if (!m_presets || !m_presets->isSet(index)) return;
     const auto p = m_presets->getPreset(index);
@@ -63,8 +91,9 @@ void PresetViewModel::recall(int index) {
                                   Q_ARG(double, p.yawDeg),
                                   Q_ARG(double, p.zoomRatio),
                                   Q_ARG(int, p.fov),
-                                  Q_ARG(double, 1.0));
+                                  Q_ARG(double, 30.0));
     }
+    emit presetRecalled(index, p.fov);
 }
 
 void PresetViewModel::clear(int index) {
@@ -76,6 +105,33 @@ void PresetViewModel::clear(int index) {
         }
         emit presetsChanged();
     }
+}
+
+void PresetViewModel::rename(int index, const QString &name) {
+    if (m_presets) {
+        m_presets->renamePreset(index, name);
+        emit presetsChanged();
+    }
+}
+
+void PresetViewModel::saveCurrentToNextEmpty() {
+    for (int i = 0; i < 3; ++i) {
+        if (!isPresetSet(i)) {
+            save(i);
+            return;
+        }
+    }
+    save(0);
+}
+
+void PresetViewModel::onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov) {
+    if (!m_presets || idx < 0 || idx > 2) return;
+    const auto existing = m_presets->getPreset(idx);
+    const QString name = existing.name.isEmpty() ? QStringLiteral("Preset %1").arg(idx + 1) : existing.name;
+    m_presets->savePreset(idx, pitch, yaw, zoom, fov, name);
+    m_activePreset = idx;
+    emit activePresetChanged();
+    emit presetsChanged();
 }
 
 } // namespace Obsbot

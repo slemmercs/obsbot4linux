@@ -30,6 +30,16 @@ bool PresetService::isSet(int index) const {
     return arr[index].set;
 }
 
+bool PresetService::hasPresets(const QString &key) const {
+    const QString k = key.isEmpty() ? m_deviceKey : key;
+    if (!m_presetsByDevice.contains(k)) return false;
+    const auto &arr = m_presetsByDevice.value(k);
+    for (int i = 0; i < 3; ++i) {
+        if (arr[i].set) return true;
+    }
+    return false;
+}
+
 CameraPreset PresetService::getPreset(int index) const {
     if (index < 0 || index >= 3) return {};
     const auto &arr = m_presetsByDevice.value(m_deviceKey);
@@ -45,6 +55,15 @@ void PresetService::savePreset(int index, double pitchDeg, double yawDeg, double
     arr[index].zoomRatio = zoomRatio;
     arr[index].fov = fov;
     arr[index].name = name.isEmpty() ? QStringLiteral("Preset %1").arg(index + 1) : name;
+
+    saveForCurrentDevice();
+    emit presetChanged(index, arr[index]);
+}
+
+void PresetService::renamePreset(int index, const QString &name) {
+    if (index < 0 || index >= 3) return;
+    auto &arr = m_presetsByDevice[m_deviceKey];
+    arr[index].name = name;
 
     saveForCurrentDevice();
     emit presetChanged(index, arr[index]);

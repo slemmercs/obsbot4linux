@@ -1,6 +1,6 @@
 // Presets — manage the three app-local saved positions. Names are editable
-// inline; positions persist to ./config/obsbot4linux.json and survive a
-// restart. "Save current position" fills the next empty slot.
+// inline; positions persist via PresetService and survive a restart.
+// "Save current position" fills the next empty slot.
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
@@ -22,13 +22,13 @@ Item {
             ActionButton {
                 text: "+ Save current position"
                 variant: "primary"
-                enabled: cam.connected
-                onClicked: cam.saveCurrentToNextEmpty()
+                enabled: cam.connectionVM.connected
+                onClicked: cam.presetVM.saveCurrentToNextEmpty()
             }
         }
 
         Repeater {
-            model: cam.presets
+            model: cam.presetVM.presets
             delegate: GlassPanel {
                 required property var modelData
                 Layout.fillWidth: true
@@ -62,7 +62,7 @@ Item {
                             color: Theme.fg
                             font.family: Theme.mono; font.pixelSize: 13
                             background: Rectangle { color: "transparent" }
-                            onEditingFinished: cam.renamePreset(modelData.index, text)
+                            onEditingFinished: cam.presetVM.rename(modelData.index, text)
                         }
                         Text {
                             text: modelData.summary
@@ -71,14 +71,11 @@ Item {
                         }
                     }
 
-                    ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connected && modelData.set; onClicked: cam.goPreset(modelData.index) }
-                    ActionButton { text: modelData.set ? "Overwrite" : "Save"; variant: "secondary"; enabled: cam.connected; onClicked: cam.savePreset(modelData.index) }
-                    ActionButton { text: "Clear"; variant: "ghost"; enabled: modelData.set; onClicked: cam.clearPreset(modelData.index) }
+                    ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connectionVM.connected && modelData.set; onClicked: cam.presetVM.go(modelData.index) }
+                    ActionButton { text: modelData.set ? "Overwrite" : "Save"; variant: "secondary"; enabled: cam.connectionVM.connected; onClicked: cam.presetVM.save(modelData.index) }
+                    ActionButton { text: "Clear"; variant: "ghost"; enabled: modelData.set; onClicked: cam.presetVM.clear(modelData.index) }
                 }
             }
         }
-
-        // Behavior settings (startup preset, AI-return, power/sleep) moved to the
-        // Settings page — this page is presets only.
     }
 }

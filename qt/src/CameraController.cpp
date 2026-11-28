@@ -116,6 +116,33 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
         emit aiChanged();
     });
 
+    m_presetVM->setStartupPreset(m_settings.startupPreset);
+    m_presetVM->setAiReturnPreset(m_settings.aiReturnPreset);
+
+    connect(m_presetVM, &Obsbot::PresetViewModel::startupPresetChanged, this, [this]() {
+        if (m_settings.startupPreset != m_presetVM->startupPreset()) {
+            m_settings.startupPreset = m_presetVM->startupPreset();
+            persist();
+            emit settingsChanged();
+        }
+    });
+    connect(m_presetVM, &Obsbot::PresetViewModel::aiReturnPresetChanged, this, [this]() {
+        if (m_settings.aiReturnPreset != m_presetVM->aiReturnPreset()) {
+            m_settings.aiReturnPreset = m_presetVM->aiReturnPreset();
+            persist();
+            emit settingsChanged();
+        }
+    });
+    connect(m_presetVM, &Obsbot::PresetViewModel::presetsChanged, this, &CameraController::presetsChanged);
+    connect(m_presetVM, &Obsbot::PresetViewModel::presetRecalled, this, [this](int, int fov) {
+        m_pendingGoFov = (fov >= 0 && fov <= 2) ? fov : -1;
+    });
+
+    connect(m_imageVM, &Obsbot::ImageTuningViewModel::imageParamsChanged, this, &CameraController::imageChanged);
+    connect(m_imageVM, &Obsbot::ImageTuningViewModel::whiteBalanceChanged, this, &CameraController::imageChanged);
+    connect(m_imageVM, &Obsbot::ImageTuningViewModel::exposureChanged, this, &CameraController::imageChanged);
+    connect(m_imageVM, &Obsbot::ImageTuningViewModel::hdrChanged, this, &CameraController::imageChanged);
+
     m_gesture = m_settings.gesture;   // restore last gesture intent
 
     connect(m_worker, &CameraWorker::logLine, this, &CameraController::logLine);
@@ -233,24 +260,17 @@ QString CameraController::decodeAiMode(int raw) const {
     }
 }
 
+int CameraController::brightness() const { return m_imageVM ? m_imageVM->brightness() : m_brightness; }
+int CameraController::contrast() const { return m_imageVM ? m_imageVM->contrast() : m_contrast; }
+int CameraController::saturation() const { return m_imageVM ? m_imageVM->saturation() : m_saturation; }
+int CameraController::sharpness() const { return m_imageVM ? m_imageVM->sharpness() : m_sharpness; }
+int CameraController::wbMode() const { return m_imageVM ? m_imageVM->wbMode() : m_settings.wbMode; }
+int CameraController::wbTemp() const { return m_imageVM ? m_imageVM->wbTemp() : m_settings.wbTemp; }
+int CameraController::startupPreset() const { return m_presetVM ? m_presetVM->startupPreset() : m_settings.startupPreset; }
+int CameraController::aiReturnPreset() const { return m_presetVM ? m_presetVM->aiReturnPreset() : m_settings.aiReturnPreset; }
+
 QVariantList CameraController::presets() const {
-    QVariantList out;
-    for (int i = 0; i < 3; ++i) {
-        const PresetData &p = m_settings.presets[i];
-        QVariantMap m;
-        m["index"] = i;
-        m["set"] = p.set;
-        m["name"] = p.name.isEmpty() ? QStringLiteral("Preset %1").arg(i + 1) : p.name;
-        m["pan"] = p.pan;
-        m["tilt"] = p.tilt;
-        m["zoom"] = p.zoom;
-        m["fov"] = p.fov;
-        m["summary"] = p.set ? QStringLiteral("pan %1° · tilt %2° · %3x")
-                                   .arg(p.pan, 0, 'f', 0).arg(p.tilt, 0, 'f', 0).arg(p.zoom, 0, 'f', 2)
-                             : QStringLiteral("Empty slot");
-        out.append(m);
-    }
-    return out;
+    return m_presetVM ? m_presetVM->presets() : QVariantList{};
 }
 
 void CameraController::persist() {
@@ -276,6 +296,7 @@ void CameraController::setSpeedMode(int mode) {
     emit settingsChanged();
 }
 void CameraController::setStartupPreset(int p) {
+    if (m_presetVM) m_presetVM->setStartupPreset(p);
     if (p < 0 || p > 3 || p == m_settings.startupPreset) return;
     m_settings.startupPreset = p;
     persist();
@@ -338,12 +359,7 @@ void CameraController::applyPowerSettings(const QString &why) {
 }
 
 void CameraController::resetImageDefaults() {
-    setImageParam(QStringLiteral("brightness"), 50);
-    setImageParam(QStringLiteral("contrast"), 50);
-    setImageParam(QStringLiteral("saturation"), 50);
-    setImageParam(QStringLiteral("sharpness"), 50);
-    setWbMode(0);
-    setWbTemp(5000);
+    if (m_imageVM) m_imageVM->resetDefaults();
     emit logLine("cmd", QStringLiteral("image: reset to defaults (50, auto WB)"));
 }
 void CameraController::setFovIndex(int idx) {
@@ -359,6 +375,7 @@ void CameraController::setFovIndex(int idx) {
                                   Q_ARG(int, idx), Q_ARG(QString, QString::fromUtf8(kFovLabels[idx])));
 }
 void CameraController::setAiReturnPreset(int p) {
+    if (m_presetVM) m_presetVM->setAiReturnPreset(p);
     if (p < 0 || p > 3 || p == m_settings.aiReturnPreset) return;
     m_settings.aiReturnPreset = p;
     persist();
@@ -418,24 +435,11 @@ void CameraController::setTrackingFraming(int framing) {
 }
 
 void CameraController::setWbMode(int mode) {
-    mode = (mode == 0) ? 0 : 1;
-    if (mode == m_settings.wbMode) return;
-    m_settings.wbMode = mode;
-    persist();
-    emit imageChanged();
-    QMetaObject::invokeMethod(m_worker, "cmdSetWhiteBalance", Qt::QueuedConnection,
-                              Q_ARG(int, m_settings.wbMode), Q_ARG(int, m_settings.wbTemp));
+    if (m_imageVM) m_imageVM->setWbMode(mode);
 }
 
 void CameraController::setWbTemp(int tempK) {
-    tempK = std::clamp(tempK, 2800, 7500);
-    if (tempK == m_settings.wbTemp && m_settings.wbMode == 1) return;
-    m_settings.wbTemp = tempK;
-    m_settings.wbMode = 1; // setting manual temperature automatically switches to manual mode
-    persist();
-    emit imageChanged();
-    QMetaObject::invokeMethod(m_worker, "cmdSetWhiteBalance", Qt::QueuedConnection,
-                              Q_ARG(int, m_settings.wbMode), Q_ARG(int, m_settings.wbTemp));
+    if (m_imageVM) m_imageVM->setWbTemp(tempK);
 }
 
 void CameraController::onWhiteBalanceParams(int mode, int tempK) {
@@ -556,16 +560,7 @@ void CameraController::setHdr(bool on) {
 }
 
 void CameraController::setImageParam(const QString &param, int value) {
-    // Update the local mirror immediately for responsive UI; the device call
-    // follows. (These params are not in the status push, so the mirror is the
-    // source of truth; a getter re-read on connect keeps it honest.)
-    if (param == QLatin1String("brightness")) m_brightness = value;
-    else if (param == QLatin1String("contrast")) m_contrast = value;
-    else if (param == QLatin1String("saturation")) m_saturation = value;
-    else if (param == QLatin1String("sharpness")) m_sharpness = value;
-    emit imageChanged();
-    QMetaObject::invokeMethod(m_worker, "cmdSetImage", Qt::QueuedConnection,
-                              Q_ARG(QString, param), Q_ARG(int, value));
+    if (m_imageVM) m_imageVM->setImageParam(param, value);
 }
 
 void CameraController::gestureQuietTest() {
@@ -646,48 +641,19 @@ void CameraController::stopPreview() {
 // Presets
 // ---------------------------------------------------------------------------
 void CameraController::savePreset(int idx) {
-    if (idx < 0 || idx > 2) return;
-    QMetaObject::invokeMethod(m_worker, "cmdPresetCapture", Qt::QueuedConnection, Q_ARG(int, idx));
+    if (m_presetVM) m_presetVM->save(idx);
 }
 void CameraController::goPreset(int idx) {
-    if (idx < 0 || idx > 2) return;
-    const PresetData &p = m_settings.presets[idx];
-    if (!p.set) {
-        emit logLine("warn", QStringLiteral("preset %1: empty — Save first").arg(idx + 1));
-        return;
-    }
-    QMetaObject::invokeMethod(m_worker, "cmdPresetGo", Qt::QueuedConnection,
-                              Q_ARG(int, idx), Q_ARG(double, p.tilt), Q_ARG(double, p.pan),
-                              Q_ARG(double, p.zoom), Q_ARG(int, p.fov), Q_ARG(double, speedValue()));
-    // The preset re-applies its SAVED FOV on the device (cmdPresetGo →
-    // cameraSetFovU) — keep the FOV selector in sync instead of silently
-    // diverging. Rex's "Wide/Med show the same" bug: the startup/wake/AI-return
-    // preset had restored the preset's FOV behind the selector's back, so the
-    // first click on the already-active FOV looked like a no-op and only the
-    // second click (a real change) visibly worked.
-    // Synced in onWorkerResult ON SUCCESS ONLY (review finding: syncing here,
-    // before knowing whether cmdPresetGo refuses — AI owns gimbal, no device —
-    // desynced AND persisted a FOV the camera never got).
-    m_pendingGoFov = (p.fov >= 0 && p.fov <= 2) ? p.fov : -1;
+    if (m_presetVM) m_presetVM->go(idx);
 }
 void CameraController::clearPreset(int idx) {
-    if (idx < 0 || idx > 2) return;
-    m_settings.presets[idx] = PresetData{};
-    persist();
-    emit presetsChanged();
-    emit logLine("cmd", QStringLiteral("preset %1 cleared").arg(idx + 1));
+    if (m_presetVM) m_presetVM->clear(idx);
 }
 void CameraController::renamePreset(int idx, const QString &name) {
-    if (idx < 0 || idx > 2) return;
-    m_settings.presets[idx].name = name;
-    persist();
-    emit presetsChanged();
+    if (m_presetVM) m_presetVM->rename(idx, name);
 }
 void CameraController::saveCurrentToNextEmpty() {
-    for (int i = 0; i < 3; ++i) {
-        if (!m_settings.presets[i].set) { savePreset(i); return; }
-    }
-    emit logLine("warn", QStringLiteral("presets: all slots full — overwrite one instead"));
+    if (m_presetVM) m_presetVM->saveCurrentToNextEmpty();
 }
 
 // ---------------------------------------------------------------------------
@@ -707,7 +673,18 @@ void CameraController::onConnectionResolved(bool found, const QString &product, 
         id.connectionMode = mode;
         auto profile = Obsbot::DeviceProfileRegistry::getProfile(enumId, product);
         if (m_caps) m_caps->setDevice(id, profile);
-        if (m_presetService) m_presetService->setDeviceKey(id.storageKey());
+        if (m_presetService) {
+            m_presetService->setDeviceKey(id.storageKey());
+            if (!m_presetService->hasPresets()) {
+                for (int i = 0; i < 3; ++i) {
+                    if (m_settings.presets[i].set) {
+                        m_presetService->savePreset(i, m_settings.presets[i].tilt, m_settings.presets[i].pan,
+                                                    m_settings.presets[i].zoom, m_settings.presets[i].fov,
+                                                    m_settings.presets[i].name);
+                    }
+                }
+            }
+        }
 
         emit identityChanged();
         emit imageChanged();
@@ -876,9 +853,10 @@ void CameraController::onWorkerResult(const QString &action, bool ok, int /*rc*/
         // hardware finding: "moves a tiny bit" / doesn't reach the preset). Same
         // fix pattern as the startup-preset delay. Re-checked at fire time in
         // case AI was switched back on during the wait.
-        const int rp = m_settings.aiReturnPreset;
+        const int rp = m_presetVM ? m_presetVM->aiReturnPreset() : m_settings.aiReturnPreset;
+        const bool rpSet = m_presetVM ? m_presetVM->isPresetSet(rp - 1) : (rp >= 1 && rp <= 3 && m_settings.presets[rp - 1].set);
         if (ok && action.endsWith("off") && !m_targetTracking
-            && rp >= 1 && rp <= 3 && m_settings.presets[rp - 1].set) {
+            && rp >= 1 && rp <= 3 && rpSet) {
             emit logLine("cmd", QStringLiteral("ai off: returning to preset %1 in %2 ms (gimbal settle)")
                                     .arg(rp).arg(kAiReturnDelayMs));
             QTimer::singleShot(kAiReturnDelayMs, this, [this, rp]() {
@@ -939,8 +917,8 @@ void CameraController::onPresetCaptured(int idx, double pitch, double yaw, doubl
 }
 
 void CameraController::scheduleStartupPreset(const QString &why) {
-    const int sp = m_settings.startupPreset;
-    if (sp < 1 || sp > 3 || !m_settings.presets[sp - 1].set)
+    const int sp = m_presetVM ? m_presetVM->startupPreset() : m_settings.startupPreset;
+    if (sp < 1 || sp > 3 || (m_presetVM && !m_presetVM->isPresetSet(sp - 1)))
         return;
     emit logLine("cmd", QStringLiteral("%1: going to preset %2 (after gimbal settles)").arg(why).arg(sp));
     // Delay so the camera's power-on / wake self-centering completes first —

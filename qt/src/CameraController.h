@@ -103,10 +103,10 @@ class CameraController : public QObject {
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
 
     // ----- image params (0–100, live device values) -----
-    Q_PROPERTY(int brightness MEMBER m_brightness NOTIFY imageChanged)
-    Q_PROPERTY(int contrast MEMBER m_contrast NOTIFY imageChanged)
-    Q_PROPERTY(int saturation MEMBER m_saturation NOTIFY imageChanged)
-    Q_PROPERTY(int sharpness MEMBER m_sharpness NOTIFY imageChanged)
+    Q_PROPERTY(int brightness READ brightness NOTIFY imageChanged)
+    Q_PROPERTY(int contrast READ contrast NOTIFY imageChanged)
+    Q_PROPERTY(int saturation READ saturation NOTIFY imageChanged)
+    Q_PROPERTY(int sharpness READ sharpness NOTIFY imageChanged)
     Q_PROPERTY(int wbMode READ wbMode WRITE setWbMode NOTIFY imageChanged)
     Q_PROPERTY(int wbTemp READ wbTemp WRITE setWbTemp NOTIFY imageChanged)
 
@@ -152,8 +152,8 @@ public:
     int moveStepDeg() const { return m_settings.moveStepDeg; }
     int speedMode() const { return m_settings.speedMode; }
     int fovIndex() const { return m_settings.fovIndex; }
-    int startupPreset() const { return m_settings.startupPreset; }
-    int aiReturnPreset() const { return m_settings.aiReturnPreset; }
+    int startupPreset() const;
+    int aiReturnPreset() const;
     int previewResIndex() const { return m_settings.previewResIndex; }
     QString previewRes() const;   // e.g. "1080p60"
     bool sleepOnExit() const { return m_settings.sleepOnExit; }
@@ -162,8 +162,12 @@ public:
     int autoSleepIndex() const { return m_settings.autoSleepIdx; }
     int micSleepIndex() const { return m_settings.micSleepIdx; }
     int trackingFraming() const { return m_settings.trackFraming; }
-    int wbMode() const { return m_settings.wbMode; }
-    int wbTemp() const { return m_settings.wbTemp; }
+    int brightness() const;
+    int contrast() const;
+    int saturation() const;
+    int sharpness() const;
+    int wbMode() const;
+    int wbTemp() const;
     QString appVersion() const;
 
     Obsbot::ConnectionViewModel *connectionVM() const { return m_connVM; }

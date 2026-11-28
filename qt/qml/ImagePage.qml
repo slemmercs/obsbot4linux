@@ -28,7 +28,7 @@ RowLayout {
         Slider {
             id: sl
             Layout.fillWidth: true
-            enabled: cam.connected
+            enabled: cam.connectionVM.connected
             from: 0; to: 100; stepSize: 1
             value: row.boundValue
             onPressedChanged: if (!pressed) root.vm.setImageParam(row.param, Math.round(value))
@@ -87,7 +87,7 @@ RowLayout {
                     Item { Layout.fillWidth: true }
                     ActionButton {
                         text: "Reset defaults"; variant: "secondary"
-                        enabled: cam.connected
+                        enabled: cam.connectionVM.connected
                         onClicked: root.vm.resetDefaults()
                     }
                 }
@@ -133,7 +133,7 @@ RowLayout {
                     Text { text: "Mode"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && root.vm.supportsWhiteBalance
+                        enabled: cam.connectionVM.connected && root.vm.supportsWhiteBalance
                         options: ["Auto", "Manual"]
                         currentIndex: root.vm.wbMode
                         onActivated: (i) => root.vm.setWbMode(i)
@@ -143,7 +143,7 @@ RowLayout {
                 RowLayout {
                     id: tempRow
                     spacing: 10
-                    enabled: cam.connected && root.vm.supportsWhiteBalance && root.vm.wbMode === 1
+                    enabled: cam.connectionVM.connected && root.vm.supportsWhiteBalance && root.vm.wbMode === 1
                     opacity: enabled ? 1 : 0.4
                     Text { text: "Color temp"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Slider {
@@ -205,7 +205,7 @@ RowLayout {
                     Text { text: "Mode"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connected && root.vm.supportsExposure
+                        enabled: cam.connectionVM.connected && root.vm.supportsExposure
                         options: ["Auto", "Manual"]
                         currentIndex: root.vm.autoExposure ? 0 : 1
                         onActivated: (i) => root.vm.autoExposure = (i === 0)
@@ -215,7 +215,7 @@ RowLayout {
                 RowLayout {
                     id: expRow
                     spacing: 10
-                    enabled: cam.connected && root.vm.supportsExposure && !root.vm.autoExposure
+                    enabled: cam.connectionVM.connected && root.vm.supportsExposure && !root.vm.autoExposure
                     opacity: enabled ? 1 : 0.4
                     Text { text: "Shutter"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Slider {
@@ -264,7 +264,7 @@ RowLayout {
                     Layout.fillWidth: true
                     text: "Face AE (Auto Exposure)"
                     tone: Theme.live
-                    enabled: cam.connected && root.vm.supportsFaceAe
+                    enabled: cam.connectionVM.connected && root.vm.supportsFaceAe
                     checked: root.vm.faceAe
                     onToggled: (c) => root.vm.faceAe = c
                 }

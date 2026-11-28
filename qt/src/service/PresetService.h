@@ -26,8 +26,10 @@ public:
     QString deviceKey() const { return m_deviceKey; }
 
     bool isSet(int index) const;
+    bool hasPresets(const QString &key = QString()) const;
     CameraPreset getPreset(int index) const;
     void savePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, int fov, const QString &name = QString());
+    void renamePreset(int index, const QString &name);
     void clearPreset(int index);
 
     // Hardware safety post-wake settling delay (default 800ms)
