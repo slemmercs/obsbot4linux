@@ -137,6 +137,12 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, &CameraController::logLine);
     connect(m_presetVM, &Obsbot::PresetViewModel::logMessage, this, &CameraController::logLine);
 
+    // Command execution feedback for QML action buttons & PTZ controls
+    connect(m_worker, &CameraWorker::commandResult, this,
+            [this](const QString &action, bool ok, int /*rc*/, const QString &message) {
+                emit commandResult(action, ok, message);
+            });
+
     // Lifecycle
     connect(m_worker, &CameraWorker::connectionResolved, this, &CameraController::onConnectionResolved);
     connect(m_worker, &CameraWorker::deviceLost, this, &CameraController::onDeviceLost);

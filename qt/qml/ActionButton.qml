@@ -106,9 +106,19 @@ Item {
         id: tap
         enabled: root.enabled
         onTapped: {
-            if (root.action !== "") root._busy = true
+            if (root.action !== "") {
+                root._busy = true
+                busyWatchdog.restart()
+            }
             root.clicked()
         }
+    }
+
+    Timer {
+        id: busyWatchdog
+        interval: 3000
+        repeat: false
+        onTriggered: root._busy = false
     }
 
     Timer { id: flash; interval: 900; onTriggered: root._result = "none" }
@@ -118,6 +128,7 @@ Item {
         enabled: root.action !== ""
         function onCommandResult(a, ok, msg) {
             if (a === root.action) {
+                busyWatchdog.stop()
                 root._busy = false
                 root._result = ok ? "ok" : "err"
                 flash.restart()

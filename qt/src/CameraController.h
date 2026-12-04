@@ -68,6 +68,7 @@ public:
 
 signals:
     void logLine(const QString &kind, const QString &message);
+    void commandResult(const QString &action, bool ok, const QString &message);
     void discoveryFinished(bool found, const QString &product = {}, const QString &sn = {},
                            const QString &fw = {}, int enumId = -1);
 

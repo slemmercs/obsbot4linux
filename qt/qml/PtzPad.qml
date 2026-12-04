@@ -32,20 +32,6 @@ ColumnLayout {
         width: 44; height: 44
         opacity: enabled ? 1.0 : 0.4
 
-        function stopAutoRepeat() {
-            repeatDelayTimer.stop()
-            repeatTimer.stop()
-            if (!ab.center) {
-                cam.ptzVM.stop()
-            }
-        }
-
-        onEnabledChanged: {
-            if (!enabled) {
-                stopAutoRepeat()
-            }
-        }
-
         Rectangle {
             anchors.fill: parent
             radius: Theme.rControl
@@ -81,45 +67,19 @@ ColumnLayout {
         HoverHandler { id: h; enabled: ab.enabled }
         TapHandler {
             id: tap
-            enabled: ab.enabled
-            onPressedChanged: {
-                if (pressed) {
-                    ab._busy = true
-                    ab.pressed()
-                    if (!ab.center) {
-                        repeatDelayTimer.restart()
-                    }
-                } else {
-                    ab.stopAutoRepeat()
-                }
-            }
-            onCanceled: {
-                ab.stopAutoRepeat()
+            enabled: ab.enabled && !ab._busy
+            onTapped: {
+                ab._busy = true
+                busyWatchdog.restart()
+                ab.pressed()
             }
         }
 
         Timer {
-            id: repeatDelayTimer
-            interval: 280
+            id: busyWatchdog
+            interval: 2500
             repeat: false
-            onTriggered: {
-                if (tap.pressed && ab.enabled) {
-                    repeatTimer.restart()
-                }
-            }
-        }
-
-        Timer {
-            id: repeatTimer
-            interval: 90
-            repeat: true
-            onTriggered: {
-                if (tap.pressed && ab.enabled) {
-                    ab.pressed()
-                } else {
-                    ab.stopAutoRepeat()
-                }
-            }
+            onTriggered: ab._busy = false
         }
 
         Timer { id: abflash; interval: 800; onTriggered: ab._res = "none" }
@@ -127,6 +87,7 @@ ColumnLayout {
             target: cam
             function onCommandResult(a, ok, msg) {
                 if (a === ab._action) {
+                    busyWatchdog.stop()
                     ab._busy = false
                     ab._res = ok ? "ok" : "err"
                     abflash.restart()

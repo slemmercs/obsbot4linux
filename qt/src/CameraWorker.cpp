@@ -831,13 +831,12 @@ void CameraWorker::cmdGimbalVelocity(double pitchSpeed, double yawSpeed) {
 
 void CameraWorker::cmdGimbalStop() {
     m_velocityWatchdog->stop();
-    if (!m_velocityActive) return;   // avoid redundant calls/log spam
     m_velocityActive = false;
     if (m_cameraDevice) {
         const int rc = m_cameraDevice->gimbalStop();
-        emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("ptz velocity: stop rc=%1").arg(rc));
+        emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("ptz: stop rc=%1").arg(rc));
     }
-    statusPulse();   // post-drag: refresh guard/UI state promptly in low-traffic mode
+    statusPulse();   // refresh guard/UI state promptly in low-traffic mode
 }
 
 void CameraWorker::statusPulse() {
