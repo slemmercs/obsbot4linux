@@ -26,7 +26,7 @@ There's no official OBSBOT control app for Linux. This fills that gap with a com
 - **Embedded live preview** — the camera's real video stream right in the app window, at a selectable resolution (1080p30 / 1080p60 / 720p60 / 4K30), with an external `ffplay` window kept as a fallback. No fake/placeholder video is ever shown.
 - **Activity log** — every command and its real SDK return code, so you always know what the camera actually did.
 
-Settings and presets persist to `~/.config/obsbot4linux/obsbot4linux.json`.
+Settings and presets persist to `~/.config/obsbot4linux/obsbot4linux.json` (`$XDG_CONFIG_HOME` instead of `~/.config` when it is set to an absolute path).
 
 ## Screenshots
 
@@ -40,12 +40,23 @@ Where the camera / SDK genuinely supports a feature, it's wired to a real call a
 
 ## Quick start
 
-**Prebuilt AppImage** (easiest — modern 64-bit Linux):
+**Prebuilt AppImage** (easiest — 64-bit Linux with glibc 2.39+):
 
 ```sh
 chmod +x OBSBOT4Linux-x86_64.AppImage
 ./OBSBOT4Linux-x86_64.AppImage
 ```
+
+**Since v0.3.2** the AppImage starts on Ubuntu 24.04 (tested on 24.04.5) and
+is built for any system with glibc 2.39 or newer, such as Linux Mint 22 (not
+yet confirmed there). v0.3.1 did not start on Ubuntu 24.04: a library it bundled needed glibc
+2.43 (#15). The AppImage now uses your system's GLib and PulseAudio client
+libraries, which desktop installs normally include. If one of the libraries it
+checks is missing or too old, it says so before starting, for example naming
+the package that provides `libpulse.so.0`. It mounts itself with the FUSE helper
+`fusermount3` (package `fuse3`) or `fusermount`, which desktops normally have; the old `libfuse2`
+is not needed. Details, and how to run it without FUSE:
+[docs/INSTALL.md](docs/INSTALL.md#2-prebuilt-appimage-easiest).
 
 > **⚠️ Note on the AppImage & the OBSBOT SDK.** For "download-and-run" convenience,
 > the prebuilt AppImage is self-contained and **bundles OBSBOT's proprietary
@@ -60,7 +71,7 @@ chmod +x OBSBOT4Linux-x86_64.AppImage
 
 ```sh
 sudo pacman -S --needed cmake qt6-base qt6-declarative qt6-multimedia qt6-wayland
-# place the OBSBOT SDK under sdk/ (see docs/INSTALL.md), then:
+# place the January 2026 OBSBOT SDK in sdk/old/libdev_v2.1.0_8/ (see docs/INSTALL.md), then:
 ./obsbot4linux      # configures, builds, and runs
 ```
 
@@ -73,14 +84,16 @@ Architecture and design language: [docs/DESIGN.md](docs/DESIGN.md).
 
 This app links OBSBOT's proprietary **`libdev`** SDK, which is **not included** in this repository (it's OBSBOT's, not ours to redistribute). You supply it yourself and place it under `sdk/` — see [docs/INSTALL.md](docs/INSTALL.md). Everything in this repo is the control application; the camera SDK stays under OBSBOT's own license.
 
+The releases use OBSBOT's **January 2026** SDK build (`libdev.so.1.0.3`), and a build from source uses it by default from `sdk/old/libdev_v2.1.0_8/`. OBSBOT later re-released the SDK under the same `libdev_v2.1.0_8` name with a different library (May 2026), which this project has not adopted; a source build can still select it explicitly, with a warning (see [docs/INSTALL.md](docs/INSTALL.md#1-the-obsbot-sdk-required-not-included)).
+
 ## Status
 
-**v0.2.0** — works on real hardware (validated against a Tiny 3, firmware 6.6.9.1). Pre-1.0 while features are still being added. New in 0.2.0: **embedded in-app live preview** (Qt Multimedia; the external `ffplay` window remains as a fallback). Development notes live in [docs/dev/](docs/dev/); planned work is tracked on the [project board](https://github.com/users/vampyren/projects/4).
+**v0.3.3** — hardware-verified on CachyOS KDE Plasma with an OBSBOT Tiny 3 (firmware 6.6.9.1); details under [Platform & compatibility](#platform--compatibility). v0.3.3 corrects outdated references to the settings file location. Pre-1.0 while features are still being added. New in 0.3.2: the AppImage starts on Ubuntu 24.04 (it now uses the system's GLib and PulseAudio client library) and checks for missing or too-old system libraries before starting (#15). Development notes live in [docs/dev/](docs/dev/); planned work is tracked on the [project board](https://github.com/users/vampyren/projects/4).
 
 ## Platform & compatibility
 
-- Linux, x86-64, modern glibc.
-- KDE Plasma and GNOME (and other desktops); runs under Wayland via XWayland, or natively on X11.
+- Linux, x86-64, glibc 2.39 or newer for the AppImage, with the C++ runtime and GLib of that generation (Ubuntu 24.04 baseline: GCC 14 `libstdc++`, GLib 2.80) — built for Arch/CachyOS, Ubuntu 24.04+, Mint 22+, Debian 13+, Fedora 40+. The v0.3.2 and v0.3.3 AppImages were tested on Ubuntu 24.04.5 and on an Ubuntu 26.04 GNOME desktop. Hardware: Verified on CachyOS KDE Plasma with an OBSBOT Tiny 3 (firmware 6.6.9.1). The published AppImage launched, detected the camera, and woke it from sleep. Both built-in preview modes showed live video when selected, and the camera responded to movement controls. Linux Mint 22.3 still awaits direct confirmation.
+- KDE Plasma and GNOME (and other desktops); the AppImage runs under Wayland via XWayland, or natively on X11 (a source build can also run natively on Wayland).
 - **Cameras:** OBSBOT Tiny 3 today. The architecture is model-agnostic (the SDK exposes a shared `Device` API), so support for other OBSBOT models can be added as they're tested.
 - The GTK proof-of-concept it grew from is kept under `gui/` for reference.
 

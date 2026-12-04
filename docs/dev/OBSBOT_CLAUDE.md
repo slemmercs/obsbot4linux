@@ -23,6 +23,9 @@ compile-debug loop done here — not deferred to Rex:
 - ✅ `sdk-probe`, `poll_logic_test`, and the GTK reference still build
 - ⏳ **Final hardware validation on Rex's CachyOS PC** (Tiny 3 attached): expect
   `--self-test` to report enum 18 / SN <redacted-SN> / fw 6.6.9.1 and exit 0
+  (this list is the status of that early port round; the published v0.3.3
+  AppImage was later verified on that PC with a Tiny 3, see README "Platform &
+  compatibility")
 
 **Sandbox note (not the official path):** the VM had no root/no distro Qt, so
 Qt 6.8.3 + cmake were fetched into a user dir via `aqtinstall`/pip **only to run
@@ -42,7 +45,7 @@ qt/README.md                         # build/run/deps/architecture/packages
 qt/src/  main.cpp
          CameraController.{h,cpp}    # GUI-thread, QML-facing state + actions + persistence
          CameraWorker.{h,cpp}        # QThread, ALL blocking SDK calls
-         Settings.{h,cpp}            # repo-local JSON persistence
+         Settings.{h,cpp}            # per-user JSON persistence (~/.config)
 qt/qml/  Main.qml  Theme.qml (singleton)
 qt/qml/components/  ActionButton GlassPanel KeyValue LogView NavRail PtzPad RingGlyph
                     SectionLabel Segmented StatusPill Stepper ToggleChip Viewfinder
@@ -87,8 +90,9 @@ cmake -S qt -B qt/build -DCMAKE_BUILD_TYPE=Release
 cmake --build qt/build -j
 ```
 
-The build links the vendored `libdev_v2.1.0_8/linux/x86_64-release/libdev.so` with
-an rpath to that directory — no global SDK install, no sudo.
+The build links the vendored SDK's `libdev.so` with an rpath to its directory — no
+global SDK install, no sudo. (Since v0.3.2 the default drop is the January build in
+`sdk/old/libdev_v2.1.0_8/`; see `docs/INSTALL.md` §1.)
 
 ## Run command
 
@@ -122,8 +126,9 @@ sudo apt install cmake g++ qt6-base-dev qt6-declarative-dev \
 ## Where settings / presets are saved
 
 Per-user XDG path (so it works when installed from an AppImage, not just from the
-repo): `~/.config/obsbot-tiny3-control/obsbot-tiny3-control.json`. Override with
-`OBSBOT_TINY3_CONFIG=/path`. Persists preset 1–3 names + pan/tilt/zoom/FOV, move
+repo): `~/.config/obsbot4linux/obsbot4linux.json` (`$XDG_CONFIG_HOME` instead of
+`~/.config` when it is set to an absolute path). Override with
+`OBSBOT4LINUX_CONFIG=/path`. Persists preset 1–3 names + pan/tilt/zoom/FOV, move
 step, speed, FOV choice, framing sub-mode, startup preset, gesture, and the
 "return after AI off" flag (UI restores on relaunch).
 
@@ -133,7 +138,8 @@ A self-contained AppImage for "download and run" (`qt/packaging/`): coral ring
 icon (SVG + PNGs), `.desktop`, CMake `install()` rules, and `build-appimage.sh`
 (builds → AppDir → bundles Qt + `libdev.so` → linuxdeploy + Qt plugin → AppImage).
 Ships the **xcb** platform (runs on KDE + GNOME via X11/XWayland); native Wayland
-is opt-in (`WITH_WAYLAND=1`). Targets modern glibc only.
+is opt-in (`WITH_WAYLAND=1`). (Since v0.3.2 it needs glibc 2.39 or newer, checked
+on Ubuntu 24.04 before release: `qt/packaging/README.md`.)
 
 **Prebuilt + validated:** `dist/OBSBOT_Tiny3_Control-x86_64.AppImage` (~41 MB).
 Verified in a clean environment: the full GUI loads headless (offscreen) from the

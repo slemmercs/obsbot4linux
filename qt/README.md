@@ -58,8 +58,10 @@ cmake --build qt/build -j
 ./qt/build/obsbot4linux      # run directly (set LD_LIBRARY_PATH — see launcher)
 ```
 
-The build links `../sdk/libdev_v2.1.0_8/linux/x86_64-release/libdev.so` with an
-rpath to that directory — **no global SDK install, no sudo**.
+The build links the SDK's `libdev.so` with an rpath to its directory — by default
+the January 2026 drop in `../sdk/old/libdev_v2.1.0_8/`, the SDK the releases ship;
+`-DSDK_ROOT=…` selects another drop deliberately (see `../docs/INSTALL.md` §1) —
+**no global SDK install, no sudo**.
 
 ## Run
 
@@ -123,6 +125,7 @@ Persisted to an XDG config file:
 ~/.config/obsbot4linux/obsbot4linux.json
 ```
 
+`$XDG_CONFIG_HOME` replaces `~/.config` when it is set to an absolute path.
 Override with `OBSBOT4LINUX_CONFIG=/path/to/file`. Persists: preset 1–3 names +
 positions (pan/tilt/zoom/FOV), move step, speed, FOV choice, startup preset,
 "return after AI off" preset, preview resolution, sleep-on-exit, image params,
