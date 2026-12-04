@@ -182,10 +182,16 @@ void TrackingViewModel::setAiMode(int mode) {
 }
 
 void TrackingViewModel::setFramingIndex(int idx) {
-    if (m_framingIndex != idx) {
-        m_framingIndex = idx;
+    bool indexChanged = (m_framingIndex != idx);
+    m_framingIndex = idx;
+    if (indexChanged) {
         emit framingIndexChanged();
-        if (m_worker && (m_aiMode > 0)) {
+    }
+    if (m_worker) {
+        if (m_aiMode <= 0) {
+            // Automatically turn on AI tracking with this framing target
+            setAiMode(2);
+        } else {
             QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
                                       Q_ARG(int, m_aiMode),
                                       Q_ARG(int, idx),
