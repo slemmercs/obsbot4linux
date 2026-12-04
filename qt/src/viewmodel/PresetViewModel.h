@@ -4,6 +4,7 @@
 #include <QVariantList>
 
 class CameraWorker;
+class QTimer;
 
 namespace Obsbot {
 
@@ -40,6 +41,7 @@ public:
     bool p3Set() const;
 
     Q_INVOKABLE bool isPresetSet(int index) const;
+    Q_INVOKABLE void cancelAiReturn();
 
 public slots:
     void save(int index);
@@ -73,6 +75,8 @@ private:
     bool m_hadDevice = false;
     bool m_wasAsleep = false;
     bool m_wasAi = false;
+    bool m_suppressNextAiReturn = false;
+    QTimer *m_aiReturnTimer = nullptr;
 };
 
 } // namespace Obsbot

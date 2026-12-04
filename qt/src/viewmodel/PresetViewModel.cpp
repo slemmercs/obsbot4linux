@@ -63,18 +63,34 @@ PresetViewModel::PresetViewModel(CameraWorker *worker,
         }
         m_wasAsleep = nowAsleep;
 
-        const bool nowAi = (telem.rawAiMode == 2);
+        const bool nowAi = (telem.rawAiMode > 0);
         if (m_wasAi && !nowAi && m_aiReturnPreset > 0) {
-            const int target = m_aiReturnPreset - 1;
-            if (isPresetSet(target)) {
-                emit logMessage("cmd", QStringLiteral("ai off: returning to preset %1 (after settle delay)").arg(target + 1));
-                QTimer::singleShot(1500, this, [this, target]() {
-                    if (m_connected) go(target);
-                });
+            if (!m_suppressNextAiReturn) {
+                const int target = m_aiReturnPreset - 1;
+                if (isPresetSet(target)) {
+                    emit logMessage("cmd", QStringLiteral("ai off: returning to preset %1 (after settle delay)").arg(target + 1));
+                    if (!m_aiReturnTimer) {
+                        m_aiReturnTimer = new QTimer(this);
+                        m_aiReturnTimer->setSingleShot(true);
+                        connect(m_aiReturnTimer, &QTimer::timeout, this, [this, target]() {
+                            if (m_connected) go(target);
+                        });
+                    }
+                    m_aiReturnTimer->start(1500);
+                }
+            } else {
+                m_suppressNextAiReturn = false;
             }
         }
         m_wasAi = nowAi;
     });
+}
+
+void PresetViewModel::cancelAiReturn() {
+    m_suppressNextAiReturn = true;
+    if (m_aiReturnTimer && m_aiReturnTimer->isActive()) {
+        m_aiReturnTimer->stop();
+    }
 }
 
 void PresetViewModel::scheduleStartupPreset(const QString &why) {

@@ -105,7 +105,7 @@ bool TrackingViewModel::supportsVoiceControl() const {
 void TrackingViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
     if (telemetry.rawAiMode >= 0) {
         if (!m_reconciler) {
-            if (m_aiPending && (m_aiMode == telemetry.rawAiMode || telemetry.rawAiMode == 0 || telemetry.rawAiMode == 2)) {
+            if (m_aiPending && (m_aiMode == telemetry.rawAiMode || telemetry.rawAiMode == 0 || telemetry.rawAiMode == 2 || telemetry.rawAiMode == 11)) {
                 m_aiPending = false;
                 if (m_pendingTimer) m_pendingTimer->stop();
                 emit aiPendingChanged();
@@ -114,6 +114,12 @@ void TrackingViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
                 m_aiMode = telemetry.rawAiMode;
                 emit aiModeChanged();
             }
+        }
+    }
+    if (telemetry.rawAiMode > 0 && telemetry.rawAiSubMode >= 0 && telemetry.rawAiSubMode <= 2) {
+        if (m_framingIndex != telemetry.rawAiSubMode) {
+            m_framingIndex = telemetry.rawAiSubMode;
+            emit framingIndexChanged();
         }
     }
     if (m_faceFocus != telemetry.faceAutofocus) {
@@ -179,9 +185,9 @@ void TrackingViewModel::setFramingIndex(int idx) {
     if (m_framingIndex != idx) {
         m_framingIndex = idx;
         emit framingIndexChanged();
-        if (m_worker && m_aiMode == 2) {
+        if (m_worker && (m_aiMode > 0)) {
             QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
-                                      Q_ARG(int, 2),
+                                      Q_ARG(int, m_aiMode),
                                       Q_ARG(int, idx),
                                       Q_ARG(QString, QStringLiteral("framing")));
         }

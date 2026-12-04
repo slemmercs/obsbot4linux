@@ -166,7 +166,7 @@ int ObsbotSdkBridge::setMicDuringSleep(bool on) {
 
 int ObsbotSdkBridge::gimbalSpeedCtrl(double pitchSpeedDegPerSec, double yawSpeedDegPerSec) {
     if (!m_dev) return -1;
-    return m_dev->gimbalSpeedCtrlR(0.0, pitchSpeedDegPerSec, yawSpeedDegPerSec);
+    return m_dev->gimbalSpeedCtrlR(pitchSpeedDegPerSec, yawSpeedDegPerSec, 0.0);
 }
 
 int ObsbotSdkBridge::gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDeg,

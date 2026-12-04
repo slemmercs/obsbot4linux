@@ -344,7 +344,7 @@ bool CameraWorker::ensureAiDisengagedForManualMove(const QString &action) {
         m_latestTelemetry.rawAiMode = 0;
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
         Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
-        emit commandResult(QStringLiteral("ai mode"), true, rc, QStringLiteral("disengaged for manual gimbal move"));
+        emit commandResult(QStringLiteral("manual ai mode"), true, rc, QStringLiteral("disengaged for manual gimbal move"));
         emit logLine("ok", QStringLiteral("AI tracking disengaged for manual gimbal move"));
     } else {
         emit logLine("warn", QStringLiteral("failed to disengage AI tracking rc=%1").arg(rc));
