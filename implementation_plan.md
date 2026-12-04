@@ -130,6 +130,13 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 
 ---
 
+## [Phase 7: AI Framing Target Stability & Head Centering (Tiny 3 / Tiny 3 Lite)]
+- **Root Cause 1 (Close-up centering on chest):** Close-up mode set `DevControlParaTypeOffsetY` to `-0.15f`. In OBSBOT composition coordinates, negative Y shifts the composition target downwards, causing the camera to tilt down and center the user's chest while cutting off the top of the head. Setting `offsetY = 0.0f` restores neutral face and head centering.
+- **Root Cause 2 (Full body tracking disengaging while seated):** Option 0 was mapped to `AiTrackSubModeTypeHumanFullBody` (enum 1), which strictly requires full-body detection (head to toes). When sitting at a desk, lower extremities are occluded by the desk/chair, causing target loss and tracking cutoff. Remapped option 0 to `AiTrackSubModeTypeHumanNormal` (enum 0), which provides stable wide tracking without dropping when seated.
+- **Protocol Conflict Elimination & Deduplication:** Removed redundant legacy Tiny 2 UVC command `cameraSetAiModeU` during Tiny 3 tracking activation (relying purely on `aiSetWorkModeR`), and deduplicated `setFramingTarget` to forward directly into `setAiMode`.
+
+---
+
 ## [Testing Status]
 - **All 7/7 test suites passing 100% in Docker CTest**:
   1. `settings_roundtrip` (PASS)
@@ -142,17 +149,15 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 
 - **Live Hardware Self-Test Verification**:
   - Ran `./dist/OBSBOT4Linux-x86_64.AppImage --self-test` on host with connected OBSBOT Tiny 3 Lite.
-  - Device identified: `product=Tiny3Lite SN=RMOWUHI2033OPC fw=6.5.11.1 enum=19`.
+  - Device identified: `product=Tiny3Lite SN=RMOWUHI2033OPC fw=6.5.12.1 enum=19`.
   - Clean discovery, telemetry handshake, and graceful teardown confirmed.
 - **Standalone AppImage Packaging**:
-  - Successfully built via `./build-in-docker.sh` (`dist/OBSBOT4Linux-x86_64.AppImage`).
-- **Live Hardware Verification**:
-  - Live execution of `./dist/OBSBOT4Linux-x86_64.AppImage --self-test` verified against connected OBSBOT Tiny 3 Lite (SN RMOWUHI2033OPC, FW 6.5.11.1, enum 19).
+  - Successfully built via `./build-in-docker.sh` (`dist/OBSBOT4Linux-x86_64.AppImage` and `dist/test/OBSBOT4Linux-test.AppImage`).
 
 ---
 
-## Status: Phase 4 Completed Successfully!
+## Status: Phases 4, 5, 6 & 7 Completed Successfully!
 - `SystemViewModel` and `PreviewViewModel` fully operational.
 - All remaining QML views migrated (`Viewfinder.qml`, `SettingsPage.qml`, `LogPage.qml`, `StatusPill.qml`, `NavRail.qml`, `Main.qml`).
-- `CameraController` thinned to an application facade/shell coordinator.
+- AI Tracking framing submodes and head-centering offsets normalized for Tiny 3 / Tiny 3 Lite.
 
