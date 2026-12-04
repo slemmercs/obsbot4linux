@@ -31,8 +31,19 @@ BUILD="$QT_DIR/build-appimage"
 APPDIR="$QT_DIR/AppDir"
 TOOLS="$HERE/tools"
 DIST="$REPO/dist"
-OUT="$DIST/OBSBOT4Linux-x86_64.AppImage"
-mkdir -p "$DIST"
+
+BUILD_MODE="${BUILD_MODE:-${1:-test}}"
+mkdir -p "$DIST/stable" "$DIST/test"
+
+GIT_REV=$(cd "$REPO" && git rev-parse --short HEAD 2>/dev/null || echo "dev")
+
+if [ "$BUILD_MODE" = "stable" ] || [ "$BUILD_MODE" = "--stable" ] || [ "$BUILD_MODE" = "release" ] || [ "$BUILD_MODE" = "--release" ]; then
+    OUT="$DIST/stable/OBSBOT4Linux-x86_64.AppImage"
+    echo ">> Target mode: STABLE ($OUT)"
+else
+    OUT="$DIST/test/OBSBOT4Linux-test-${GIT_REV}.AppImage"
+    echo ">> Target mode: TEST ($OUT)"
+fi
 
 mkdir -p "$TOOLS"
 # Nested AppImage tools run without FUSE this way (robust in containers/VMs).
@@ -154,4 +165,14 @@ rm -f "$APPDIR"/usr/lib/libxcb*.so*        "$APPDIR"/usr/lib/libX11*.so* \
 rm -f "$OUT"
 ARCH=x86_64 "$TOOLS/appimagetool" "$APPDIR" "$OUT"
 chmod +x "$OUT"
+
+if [ "$BUILD_MODE" = "stable" ] || [ "$BUILD_MODE" = "--stable" ] || [ "$BUILD_MODE" = "release" ] || [ "$BUILD_MODE" = "--release" ]; then
+    ln -sf "stable/OBSBOT4Linux-x86_64.AppImage" "$DIST/OBSBOT4Linux-x86_64.AppImage"
+else
+    ln -sf "OBSBOT4Linux-test-${GIT_REV}.AppImage" "$DIST/test/OBSBOT4Linux-test.AppImage"
+    if [ ! -f "$DIST/stable/OBSBOT4Linux-x86_64.AppImage" ]; then
+        ln -sf "test/OBSBOT4Linux-test.AppImage" "$DIST/OBSBOT4Linux-x86_64.AppImage"
+    fi
+fi
+
 echo ">> done: $OUT"

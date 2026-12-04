@@ -628,22 +628,17 @@ void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
 }
 
 void CameraWorker::cmdSetExposureMode(int mode) {
-    const QString a = QStringLiteral("exposure mode");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setExposureMode(mode);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure mode %1  rc=%2").arg(mode).arg(rc));
+    dispatchDeviceCommand(QStringLiteral("exposure mode"),
+                          QStringLiteral("exposure mode %1").arg(mode),
+                          [this, mode] { return m_cameraDevice->setExposureMode(mode); });
 }
 
 void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
     const QString a = QStringLiteral("exposure absolute");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setExposureAbsolute(shutterTime, autoEnabled);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure shutter=%1 auto=%2  rc=%3").arg(shutterTime).arg(autoEnabled).arg(rc));
-    if (ok) {
+    const QString detail = QStringLiteral("exposure shutter=%1 auto=%2").arg(shutterTime).arg(autoEnabled);
+    if (dispatchDeviceCommand(a, detail, [this, shutterTime, autoEnabled] {
+            return m_cameraDevice->setExposureAbsolute(shutterTime, autoEnabled);
+        })) {
         emit exposureStatus(autoEnabled ? 2 : 1, shutterTime, autoEnabled, false);
         m_latestTelemetry.exposureValid = true;
         m_latestTelemetry.exposureAuto = autoEnabled;
@@ -655,12 +650,10 @@ void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
 
 void CameraWorker::cmdSetFaceAe(bool enabled) {
     const QString a = QStringLiteral("face ae");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setFaceAe(enabled);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("face ae %1  rc=%2").arg(enabled ? "on" : "off").arg(rc));
-    if (ok) {
+    const QString detail = QStringLiteral("face ae %1").arg(enabled ? "on" : "off");
+    if (dispatchDeviceCommand(a, detail, [this, enabled] {
+            return m_cameraDevice->setFaceAe(enabled);
+        })) {
         m_latestTelemetry.faceAe = enabled;
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
         Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
@@ -669,12 +662,10 @@ void CameraWorker::cmdSetFaceAe(bool enabled) {
 
 void CameraWorker::cmdSetTrackSpeed(int speedType) {
     const QString a = QStringLiteral("track speed");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setTrackSpeed(speedType);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("track speed %1  rc=%2").arg(speedType).arg(rc));
-    if (ok) {
+    const QString detail = QStringLiteral("track speed %1").arg(speedType);
+    if (dispatchDeviceCommand(a, detail, [this, speedType] {
+            return m_cameraDevice->setTrackSpeed(speedType);
+        })) {
         emit trackSpeedStatus(speedType);
         m_latestTelemetry.aiTrackerSpeed = static_cast<uint8_t>(speedType);
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
@@ -684,12 +675,10 @@ void CameraWorker::cmdSetTrackSpeed(int speedType) {
 
 void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
     const QString a = QStringLiteral("voice control state");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setVoiceControlState(cmd, state);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("voice cmd %1 state %2  rc=%3").arg(cmd).arg(state).arg(rc));
-    if (ok) {
+    const QString detail = QStringLiteral("voice cmd %1 state %2").arg(cmd).arg(state);
+    if (dispatchDeviceCommand(a, detail, [this, cmd, state] {
+            return m_cameraDevice->setVoiceControlState(cmd, state);
+        })) {
         if (cmd >= 0 && cmd <= 7) {
             if (state != 0) {
                 m_latestTelemetry.voiceCtrlMask |= static_cast<uint8_t>(1 << cmd);
@@ -704,12 +693,10 @@ void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
 
 void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
     const QString a = QStringLiteral("voice control lang");
-    if (!requireDevice(a)) return;
-    const int rc = m_cameraDevice->setVoiceControlLanguage(lang);
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("voice lang %1  rc=%2").arg(lang == 1 ? "English" : "Chinese").arg(rc));
-    if (ok) {
+    const QString detail = QStringLiteral("voice lang %1").arg(lang == 1 ? "English" : "Chinese");
+    if (dispatchDeviceCommand(a, detail, [this, lang] {
+            return m_cameraDevice->setVoiceControlLanguage(lang);
+        })) {
         m_latestTelemetry.voiceCtrlLang = static_cast<uint8_t>(lang);
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
         Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);

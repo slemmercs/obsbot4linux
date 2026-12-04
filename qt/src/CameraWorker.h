@@ -124,6 +124,15 @@ private:
     void pollTick();
     void bindDevice(const std::shared_ptr<Device> &d);
     bool requireDevice(const QString &action);
+    template <typename F>
+    bool dispatchDeviceCommand(const QString &action, const QString &logDetails, F &&fn) {
+        if (!requireDevice(action)) return false;
+        const int rc = fn();
+        const bool ok = (rc == 0);
+        emit commandResult(action, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+        emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(logDetails).arg(rc));
+        return ok;
+    }
     // Returns true (and logs an honest "blocked" result) if AI tracking currently
     // owns the gimbal and could not be disengaged. Auto-disengages AI tracking
     // when a manual gimbal move or preset recall is requested.
