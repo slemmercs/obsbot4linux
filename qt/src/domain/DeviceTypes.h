@@ -55,8 +55,8 @@ struct GimbalAttitude {
 
 struct DeviceTelemetry {
     RunStatus runState = RunStatus::Unknown;
-    int rawAiMode = 0;
-    int rawAiSubMode = 0;
+    int rawAiMode = -1;
+    int rawAiSubMode = -1;
     double panDeg = 0.0;
     double tiltDeg = 0.0;
     double zoomRatio = 1.0;
@@ -69,7 +69,7 @@ struct DeviceTelemetry {
     int autoSleepSeconds = -1;
     uint8_t voiceCtrlMask = 0;
     uint8_t voiceCtrlLang = 1; // 0=Chinese, 1=English
-    uint8_t aiTrackerSpeed = 1; // 0=Slow, 1=Std, 2=Fast
+    uint8_t aiTrackerSpeed = 0; // 0=Unset, 1=Slow, 2=Std, 3=Fast
     bool faceAe = false;
     int exposureShutter = 33;
     bool exposureAuto = true;

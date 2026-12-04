@@ -103,15 +103,17 @@ bool TrackingViewModel::supportsVoiceControl() const {
 }
 
 void TrackingViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
-    if (!m_reconciler) {
-        if (m_aiPending && (m_aiMode == telemetry.rawAiMode || telemetry.rawAiMode == 0 || telemetry.rawAiMode == 2)) {
-            m_aiPending = false;
-            if (m_pendingTimer) m_pendingTimer->stop();
-            emit aiPendingChanged();
-        }
-        if (m_aiMode != telemetry.rawAiMode) {
-            m_aiMode = telemetry.rawAiMode;
-            emit aiModeChanged();
+    if (telemetry.rawAiMode >= 0) {
+        if (!m_reconciler) {
+            if (m_aiPending && (m_aiMode == telemetry.rawAiMode || telemetry.rawAiMode == 0 || telemetry.rawAiMode == 2)) {
+                m_aiPending = false;
+                if (m_pendingTimer) m_pendingTimer->stop();
+                emit aiPendingChanged();
+            }
+            if (m_aiMode != telemetry.rawAiMode) {
+                m_aiMode = telemetry.rawAiMode;
+                emit aiModeChanged();
+            }
         }
     }
     if (m_faceFocus != telemetry.faceAutofocus) {

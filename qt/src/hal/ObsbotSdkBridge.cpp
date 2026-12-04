@@ -227,16 +227,27 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
     const ObsbotProductType pType = m_dev->productType();
     if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
         if (mode == AiTrackingMode::None) {
-            return m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
+            const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
+            const int rc_uvc = m_dev->cameraSetAiModeU(Device::AiWorkModeNone, 0);
+            qDebug("[bridge] Tiny3 setAiMode(None) -> workMode rc=%d cameraSetAiModeU rc=%d", rc_mode, rc_uvc);
+            return (rc_mode == RM_RET_OK || rc_uvc == RM_RET_OK) ? RM_RET_OK : rc_mode;
         } else {
             Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanNormal;
             if (subMode == 0) s = Device::AiTrackSubModeTypeHumanFullBody;
             else if (subMode == 1) s = Device::AiTrackSubModeTypeHumanHalfBody;
             else if (subMode == 2) s = Device::AiTrackSubModeTypeHumanCloseUp;
-            return m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+            const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+            const int rc_uvc = m_dev->cameraSetAiModeU(Device::AiWorkModeHuman, subMode);
+            qDebug("[bridge] Tiny3 setAiMode(Track, %d) -> workMode rc=%d cameraSetAiModeU rc=%d",
+                   static_cast<int>(s), rc_mode, rc_uvc);
+            return (rc_mode == RM_RET_OK || rc_uvc == RM_RET_OK) ? RM_RET_OK : rc_mode;
         }
     }
-    return m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
+    const int rc_legacy = m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
+    if (mode == AiTrackingMode::None) {
+        m_dev->aiSetTargetSelectR(false);
+    }
+    return rc_legacy;
 }
 
 int ObsbotSdkBridge::getAiMode(int &mode, int &subMode) {
@@ -256,7 +267,9 @@ int ObsbotSdkBridge::setFramingTarget(TrackingFramingTarget target) {
         case TrackingFramingTarget::UpperBody: s = Device::AiTrackSubModeTypeHumanHalfBody; break;
         case TrackingFramingTarget::CloseUp:   s = Device::AiTrackSubModeTypeHumanCloseUp; break;
         }
-        return m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+        const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+        const int rc_uvc = m_dev->cameraSetAiModeU(Device::AiWorkModeHuman, static_cast<int>(target));
+        return (rc_mode == RM_RET_OK || rc_uvc == RM_RET_OK) ? RM_RET_OK : rc_mode;
     }
     return m_dev->cameraSetAiModeU(Device::AiWorkModeHuman, static_cast<int>(target));
 }
@@ -268,7 +281,20 @@ int ObsbotSdkBridge::setFaceFocus(bool on) {
 
 int ObsbotSdkBridge::setTrackSpeed(int speedType) {
     if (!m_dev) return -1;
-    return m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+    const ObsbotProductType pType = m_dev->productType();
+    int rc = -1;
+    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+        rc = m_dev->aiSetGestureTrackParaR(Device::DevGestureTrackParaTypeTrackSpeed, speedType);
+        qDebug("[bridge] aiSetGestureTrackParaR(TrackSpeed, %d) -> rc=%d", speedType, rc);
+        if (rc != RM_RET_OK) {
+            rc = m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+            qDebug("[bridge] fallback aiSetTrackSpeedTypeR(%d) -> rc=%d", speedType, rc);
+        }
+    } else {
+        rc = m_dev->aiSetTrackSpeedTypeR(static_cast<Device::AiTrackSpeedType>(speedType));
+        qDebug("[bridge] aiSetTrackSpeedTypeR(%d) -> rc=%d", speedType, rc);
+    }
+    return rc;
 }
 
 int ObsbotSdkBridge::setGestureControl(bool on) {

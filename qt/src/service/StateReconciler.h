@@ -39,6 +39,9 @@ public:
     // Current state snapshot for UI bindings
     ReconcileSnapshot snapshot(ControlKey key) const;
 
+    // Force confirm a value and clear any pending intent (e.g. on auto-disengaging AI)
+    void forceConfirmedValue(ControlKey key, const ControlValue &value);
+
     // Reset all pending intents (e.g. on disconnect)
     void reset();
 

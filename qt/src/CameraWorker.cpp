@@ -265,7 +265,7 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     emit voiceControlStatus(voiceCtrl, voiceLang);
     emit trackSpeedStatus(trackerSpeed);
 
-    Obsbot::DeviceTelemetry telem;
+    Obsbot::DeviceTelemetry telem = m_latestTelemetry;
     switch (normRun) {
     case 1: telem.runState = Obsbot::RunStatus::Awake; break;
     case 2: telem.runState = Obsbot::RunStatus::Asleep; break;
@@ -285,7 +285,8 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     telem.voiceCtrlLang = static_cast<uint8_t>(voiceLang);
     telem.aiTrackerSpeed = static_cast<uint8_t>(trackerSpeed);
     telem.timestamp = std::chrono::steady_clock::now();
-    Obsbot::EventBus::instance().telemetryReceived(telem);
+    m_latestTelemetry = telem;
+    Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
 }
 
 void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
@@ -319,12 +320,36 @@ bool CameraWorker::requireDevice(const QString &action) {
 
 bool CameraWorker::aiOwnsGimbal(const QString &action) {
     if (!m_aiTracking) return false;
-    // Honest: the device keeps the gimbal under AI control, so a manual move
-    // would be ignored. Block it and say so — never log a fake success.
-    const QString msg = QStringLiteral("blocked: AI tracking owns the gimbal — turn AI off first");
-    emit commandResult(action, false, -1, msg);
-    emit logLine("warn", action + QStringLiteral(": ") + msg);
-    return true;
+    // When manual gimbal movement or preset recall is requested while AI tracking
+    // is active, automatically disengage AI tracking first per SDK requirements.
+    const bool disengaged = ensureAiDisengagedForManualMove(action);
+    if (!disengaged) {
+        const QString msg = QStringLiteral("blocked: AI tracking owns the gimbal and could not be disengaged");
+        emit commandResult(action, false, -1, msg);
+        emit logLine("warn", action + QStringLiteral(": ") + msg);
+        return true;
+    }
+    return false;
+}
+
+bool CameraWorker::ensureAiDisengagedForManualMove(const QString &action) {
+    if (!m_aiTracking) return true;
+    emit logLine("cmd", QStringLiteral("%1: disengaging AI tracking for manual gimbal move").arg(action));
+    const int rc = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
+    const bool ok = (rc == 0);
+    if (ok) {
+        m_aiTracking = false;
+        m_aiOffGrace.start();
+        m_aiOnGrace.invalidate();
+        m_latestTelemetry.rawAiMode = 0;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+        emit commandResult(QStringLiteral("ai mode"), true, rc, QStringLiteral("disengaged for manual gimbal move"));
+        emit logLine("ok", QStringLiteral("AI tracking disengaged for manual gimbal move"));
+    } else {
+        emit logLine("warn", QStringLiteral("failed to disengage AI tracking rc=%1").arg(rc));
+    }
+    return ok;
 }
 
 void CameraWorker::refreshZoom() {
@@ -476,6 +501,10 @@ void CameraWorker::cmdSetAi(int mode, int subMode, const QString &action) {
             m_lastAiOnMode = mode;
             m_aiOffGrace.invalidate();
         }
+        m_latestTelemetry.rawAiMode = mode;
+        m_latestTelemetry.rawAiSubMode = subMode;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
     emit commandResult(action, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(action).arg(rc));
@@ -490,6 +519,11 @@ void CameraWorker::cmdSetFace(bool on) {
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("face focus %1  rc=%2").arg(on ? "on" : "off").arg(rc));
+    if (ok) {
+        m_latestTelemetry.faceAutofocus = on;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
 }
 
 void CameraWorker::cmdSetGesture(bool on, bool lowTraffic) {
@@ -512,6 +546,11 @@ void CameraWorker::cmdSetHdr(bool on) {
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("hdr %1  rc=%2").arg(on ? "on" : "off").arg(rc));
+    if (ok) {
+        m_latestTelemetry.hdrActive = on;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
 }
 
 void CameraWorker::cmdSetAutoSleep(int seconds, const QString &label) {
@@ -525,6 +564,11 @@ void CameraWorker::cmdSetAutoSleep(int seconds, const QString &label) {
                                          .arg(label).arg(rc)
                                          .arg(ok ? QString()
                                                  : QStringLiteral(" — device may not support this (SDK docs omit the Tiny 3)")));
+    if (ok) {
+        m_latestTelemetry.autoSleepSeconds = seconds;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
     statusPulse();   // fetch the auto_sleep_time readback promptly in low-traffic mode
 }
 
@@ -539,6 +583,11 @@ void CameraWorker::cmdSetMicSleep(bool on) {
                                          .arg(on ? "on" : "muted").arg(rc)
                                          .arg(ok ? QString()
                                                  : QStringLiteral(" — device may not support this (SDK docs omit the Tiny 3)")));
+    if (ok) {
+        m_latestTelemetry.micDuringSleep = on ? 1 : 0;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
     statusPulse();   // fetch the sleep_micro readback promptly in low-traffic mode
 }
 
@@ -550,13 +599,12 @@ void CameraWorker::cmdSetImage(const QString &param, int value) {
     emit commandResult(param, ok, rc, QString::number(v));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1 = %2  rc=%3").arg(param).arg(v).arg(rc));
     if (ok) {
-        Obsbot::DeviceTelemetry telem;
-        if (param == QLatin1String("brightness")) telem.brightness = v;
-        else if (param == QLatin1String("contrast")) telem.contrast = v;
-        else if (param == QLatin1String("saturation")) telem.saturation = v;
-        else if (param == QLatin1String("sharpness")) telem.sharpness = v;
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        if (param == QLatin1String("brightness")) m_latestTelemetry.brightness = v;
+        else if (param == QLatin1String("contrast")) m_latestTelemetry.contrast = v;
+        else if (param == QLatin1String("saturation")) m_latestTelemetry.saturation = v;
+        else if (param == QLatin1String("sharpness")) m_latestTelemetry.sharpness = v;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -572,11 +620,10 @@ void CameraWorker::cmdSetWhiteBalance(int mode, int tempK) {
     emit logLine(ok ? "ok" : "warn", QStringLiteral("white balance %1  rc=%2").arg(mode == 0 ? "auto" : "manual").arg(rc));
     if (ok) {
         emit whiteBalanceParams(mode, tempK);
-        Obsbot::DeviceTelemetry telem;
-        telem.wbMode = mode;
-        telem.wbTemp = tempK;
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        m_latestTelemetry.wbMode = mode;
+        m_latestTelemetry.wbTemp = tempK;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -598,12 +645,11 @@ void CameraWorker::cmdSetExposureAbsolute(int shutterTime, bool autoEnabled) {
     emit logLine(ok ? "ok" : "warn", QStringLiteral("exposure shutter=%1 auto=%2  rc=%3").arg(shutterTime).arg(autoEnabled).arg(rc));
     if (ok) {
         emit exposureStatus(autoEnabled ? 2 : 1, shutterTime, autoEnabled, false);
-        Obsbot::DeviceTelemetry telem;
-        telem.exposureValid = true;
-        telem.exposureAuto = autoEnabled;
-        telem.exposureShutter = shutterTime;
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        m_latestTelemetry.exposureValid = true;
+        m_latestTelemetry.exposureAuto = autoEnabled;
+        m_latestTelemetry.exposureShutter = shutterTime;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -615,10 +661,9 @@ void CameraWorker::cmdSetFaceAe(bool enabled) {
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("face ae %1  rc=%2").arg(enabled ? "on" : "off").arg(rc));
     if (ok) {
-        Obsbot::DeviceTelemetry telem;
-        telem.faceAe = enabled;
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        m_latestTelemetry.faceAe = enabled;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -631,10 +676,9 @@ void CameraWorker::cmdSetTrackSpeed(int speedType) {
     emit logLine(ok ? "ok" : "warn", QStringLiteral("track speed %1  rc=%2").arg(speedType).arg(rc));
     if (ok) {
         emit trackSpeedStatus(speedType);
-        Obsbot::DeviceTelemetry telem;
-        telem.aiTrackerSpeed = static_cast<uint8_t>(speedType);
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        m_latestTelemetry.aiTrackerSpeed = static_cast<uint8_t>(speedType);
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -645,6 +689,17 @@ void CameraWorker::cmdSetVoiceControlState(int cmd, int state) {
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice cmd %1 state %2  rc=%3").arg(cmd).arg(state).arg(rc));
+    if (ok) {
+        if (cmd >= 0 && cmd <= 7) {
+            if (state != 0) {
+                m_latestTelemetry.voiceCtrlMask |= static_cast<uint8_t>(1 << cmd);
+            } else {
+                m_latestTelemetry.voiceCtrlMask &= ~static_cast<uint8_t>(1 << cmd);
+            }
+        }
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
 }
 
 void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
@@ -655,10 +710,9 @@ void CameraWorker::cmdSetVoiceControlLanguage(int lang) {
     emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("voice lang %1  rc=%2").arg(lang == 1 ? "English" : "Chinese").arg(rc));
     if (ok) {
-        Obsbot::DeviceTelemetry telem;
-        telem.voiceCtrlLang = static_cast<uint8_t>(lang);
-        telem.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(telem);
+        m_latestTelemetry.voiceCtrlLang = static_cast<uint8_t>(lang);
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 }
 
@@ -668,31 +722,30 @@ void CameraWorker::cmdReadImageParams() {
     m_cameraDevice->getImageParams(b, c, s, sh);
     emit imageParams(b, c, s, sh);
 
-    Obsbot::DeviceTelemetry telem;
-    telem.brightness = b;
-    telem.contrast = c;
-    telem.saturation = s;
-    telem.sharpness = sh;
+    m_latestTelemetry.brightness = b;
+    m_latestTelemetry.contrast = c;
+    m_latestTelemetry.saturation = s;
+    m_latestTelemetry.sharpness = sh;
 
     Obsbot::WhiteBalanceMode wbMode = Obsbot::WhiteBalanceMode::Auto;
     int tempK = 5000;
     if (m_cameraDevice->getWhiteBalance(wbMode, tempK) == 0) {
         const int modeInt = (wbMode == Obsbot::WhiteBalanceMode::Auto ? 0 : 1);
         emit whiteBalanceParams(modeInt, tempK);
-        telem.wbMode = modeInt;
-        telem.wbTemp = tempK;
+        m_latestTelemetry.wbMode = modeInt;
+        m_latestTelemetry.wbTemp = tempK;
     }
 
     int shutter = 33;
     bool autoExp = true;
     if (m_cameraDevice->getExposureAbsolute(shutter, autoExp) == 0) {
         emit exposureStatus(autoExp ? 2 : 1, shutter, autoExp, true);
-        telem.exposureValid = true;
-        telem.exposureAuto = autoExp;
-        telem.exposureShutter = shutter;
+        m_latestTelemetry.exposureValid = true;
+        m_latestTelemetry.exposureAuto = autoExp;
+        m_latestTelemetry.exposureShutter = shutter;
     }
-    telem.timestamp = std::chrono::steady_clock::now();
-    Obsbot::EventBus::instance().telemetryReceived(telem);
+    m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+    Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
 }
 
 void CameraWorker::cmdPresetCapture(int idx) {
@@ -750,12 +803,13 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 void CameraWorker::cmdGimbalVelocity(double pitchSpeed, double yawSpeed) {
     if (!m_cameraDevice) return;   // silent: this is called on a repeating timer while dragging
     if (m_aiTracking) {
-        // stop-on-(AI-owns-gimbal): honest, but only log once per drag, not per tick.
-        if (!m_velocityBlockedLogged) {
-            emit logLine("warn", QStringLiteral("ptz velocity: blocked — AI tracking owns the gimbal"));
-            m_velocityBlockedLogged = true;
+        if (!ensureAiDisengagedForManualMove(QStringLiteral("ptz velocity"))) {
+            if (!m_velocityBlockedLogged) {
+                emit logLine("warn", QStringLiteral("ptz velocity: blocked — AI tracking owns the gimbal"));
+                m_velocityBlockedLogged = true;
+            }
+            return;
         }
-        return;
     }
     m_velocityBlockedLogged = false;
 

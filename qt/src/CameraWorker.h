@@ -125,9 +125,10 @@ private:
     void bindDevice(const std::shared_ptr<Device> &d);
     bool requireDevice(const QString &action);
     // Returns true (and logs an honest "blocked" result) if AI tracking currently
-    // owns the gimbal, so the caller must NOT issue a manual gimbal move.
-    // CODE_REVIEW #4: never log a fake "(ok)" for a move the device will ignore.
+    // owns the gimbal and could not be disengaged. Auto-disengages AI tracking
+    // when a manual gimbal move or preset recall is requested.
     bool aiOwnsGimbal(const QString &action);
+    bool ensureAiDisengagedForManualMove(const QString &action);
     void refreshZoom();
     // Gesture-friendly mode: open a one-push status window NOW (closed again by
     // onSdkStatus). Called after state-changing commands (wake/sleep/AI/preset)
@@ -171,4 +172,6 @@ private:
     bool m_velocityActive = false;         // true while a hold-drag is in progress
     bool m_velocityBlockedLogged = false;  // log "blocked by AI" once per drag, not per tick
     QTimer *m_velocityWatchdog = nullptr;  // deadman: auto-stop if no fresh command arrives
+
+    Obsbot::DeviceTelemetry m_latestTelemetry;
 };

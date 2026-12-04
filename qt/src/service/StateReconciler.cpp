@@ -13,7 +13,9 @@ StateReconciler::StateReconciler(QObject *parent)
         if (telem.runState != RunStatus::Unknown) {
             onTelemetry(ControlKey::RunStatus, static_cast<int>(telem.runState), telem.timestamp);
         }
-        onTelemetry(ControlKey::AiTrackingMode, telem.rawAiMode, telem.timestamp);
+        if (telem.rawAiMode >= 0) {
+            onTelemetry(ControlKey::AiTrackingMode, telem.rawAiMode, telem.timestamp);
+        }
         if (telem.zoomValid) {
             onTelemetry(ControlKey::Zoom, telem.zoomRatio, telem.timestamp);
         }
@@ -31,6 +33,12 @@ StateReconciler::StateReconciler(QObject *parent)
     });
 
     connect(&bus, &EventBus::commandExecuted, this, [this](const CommandResultEvent &event) {
+        if (event.action.contains(QStringLiteral("ai"), Qt::CaseInsensitive) &&
+            event.message.contains(QStringLiteral("disengaged"), Qt::CaseInsensitive)) {
+            forceConfirmedValue(ControlKey::AiTrackingMode, 0);
+            return;
+        }
+
         FailureKind fail = event.success ? FailureKind::None : FailureKind::StateRejected;
         for (auto it = m_intents.begin(); it != m_intents.end(); ++it) {
             if (it.value().status == IntentStatus::Pending || it.value().status == IntentStatus::Slow) {
@@ -215,6 +223,18 @@ ReconcileSnapshot StateReconciler::snapshot(ControlKey key) const {
     }
 
     return snap;
+}
+
+void StateReconciler::forceConfirmedValue(ControlKey key, const ControlValue &value) {
+    m_intents.remove(key);
+    m_confirmedValues[key] = value;
+    ReconcileSnapshot snap;
+    snap.key = key;
+    snap.displayValue = value;
+    snap.confirmedValue = value;
+    snap.status = IntentStatus::Idle;
+    snap.isSupported = m_supportedMap.value(key, true);
+    emit stateChanged(key, snap);
 }
 
 void StateReconciler::reset() {
