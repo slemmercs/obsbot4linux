@@ -109,9 +109,14 @@ No new external dependencies. Standard Qt 6 modules (`QtCore`, `QtGui`, `QtQuick
 
 ## [Phase 6: Gesture Control Diagnostics, Tiny 3 Lite Compatibility & 60s Quiet Test UX]
 - **Low Traffic Mode Diagnosis:** Confirmed that periodic USB control endpoint polling (2–3s) causes bus traffic saturation on OBSBOT MCU pipelines, suppressing internal DSP/NPU gesture recognition. Low traffic mode duty-cycles status queries (~15s) while keeping video streaming and interactive user actions instant.
-- **Tiny 3 Lite Gesture Compatibility:** Discovered via `sdk-probe` that `cameraSetGestureControlU` fails (`rc = -1`) on Tiny 3 Lite. Updated `ObsbotSdkBridge::setGestureControl` to invoke dedicated switches (`aiSetGestureTargetSelectR`, `aiSetGestureZoomR`), individual gesture switches (`aiSetGestureCtrlIndividualR`), modern parameter switches (`aiSetGestureParaR`), and fall back to legacy `cameraSetGestureControlU`, returning success if any succeed.
+- **Tiny 3 Lite Gesture Compatibility:** Discovered via `sdk-probe` that:
+  1. `aiSetGestureParaR(Device::DevGestureParaTypeGesture, on)` and `aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, on)` directly update `gesture_target` in camera NPU status (`AiStatus`).
+  2. Legacy `cameraSetGestureControlU` on Tiny 3 Lite was overriding gesture parameters to Meet2/Tiny2Lite auto-frame mode and toggling audio noise reduction (`auto_frame_mode = 0`); guarded it so it is never called on Tiny 3 / Tiny 3 Lite.
+  3. AI Tracking mode switch on Tiny 3 / Tiny 3 Lite requires `aiSetWorkModeR(Device::AiMainModeTypeTrack, subMode)` rather than legacy `cameraSetAiModeU`. When AI work mode was inactive (`AiMainModeTypeNormal`), the camera's internal vision pipeline disregarded palm lock gestures.
+  4. Updated `ObsbotSdkBridge::setAiMode`, `setFramingTarget`, and `setGestureControl` to correctly use `aiSetWorkModeR` and `aiSetGestureParaR` for Tiny 3 / Tiny 3 Lite models.
 - **Gesture Settings Sync:** Connected `TrackingViewModel` to `CameraController` to initialize and persist `gesture` and `gestureLowTraffic` states, synchronizing across `SystemViewModel` and `AppSettings`. Automatically sends `cmdSetGesture` on camera connection if gesture control is saved as enabled.
 - **60s Gesture Quiet Test UX:** Added `gestureTestActive` and `gestureTestRemaining` countdown state to `TrackingViewModel` and updated `TrackingPage.qml` with dynamic button status (`"Testing gestures (58s remaining)…"`), auto-disable during test, and instructional guidance (optimal distance 1.0–2.0 m, open palm beside face).
+
 
 ## [Testing]
 

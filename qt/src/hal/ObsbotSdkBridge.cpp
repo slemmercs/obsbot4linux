@@ -224,6 +224,18 @@ int ObsbotSdkBridge::setFov(int fovType) {
 
 int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
     if (!m_dev) return -1;
+    const ObsbotProductType pType = m_dev->productType();
+    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+        if (mode == AiTrackingMode::None) {
+            return m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
+        } else {
+            Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanNormal;
+            if (subMode == 0) s = Device::AiTrackSubModeTypeHumanFullBody;
+            else if (subMode == 1) s = Device::AiTrackSubModeTypeHumanHalfBody;
+            else if (subMode == 2) s = Device::AiTrackSubModeTypeHumanCloseUp;
+            return m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+        }
+    }
     return m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
 }
 
@@ -236,6 +248,16 @@ int ObsbotSdkBridge::getAiMode(int &mode, int &subMode) {
 
 int ObsbotSdkBridge::setFramingTarget(TrackingFramingTarget target) {
     if (!m_dev) return -1;
+    const ObsbotProductType pType = m_dev->productType();
+    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+        Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanFullBody;
+        switch (target) {
+        case TrackingFramingTarget::FullBody:  s = Device::AiTrackSubModeTypeHumanFullBody; break;
+        case TrackingFramingTarget::UpperBody: s = Device::AiTrackSubModeTypeHumanHalfBody; break;
+        case TrackingFramingTarget::CloseUp:   s = Device::AiTrackSubModeTypeHumanCloseUp; break;
+        }
+        return m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
+    }
     return m_dev->cameraSetAiModeU(Device::AiWorkModeHuman, static_cast<int>(target));
 }
 
@@ -252,19 +274,27 @@ int ObsbotSdkBridge::setTrackSpeed(int speedType) {
 int ObsbotSdkBridge::setGestureControl(bool on) {
     if (!m_dev) return -1;
     int okCount = 0;
-    // 1. Dedicated switches (Tiny 2, Tiny 3 / Lite, Tail Air)
-    if (m_dev->aiSetGestureTargetSelectR(on) == 0) okCount++;
-    if (m_dev->aiSetGestureZoomR(on) == 0) okCount++;
-    // 2. Individual gesture switches
-    if (m_dev->aiSetGestureCtrlIndividualR(0, on) == 0) okCount++;
-    if (m_dev->aiSetGestureCtrlIndividualR(1, on) == 0) okCount++;
-    if (m_dev->aiSetGestureCtrlIndividualR(2, on) == 0) okCount++;
-    // 3. Modern parameter switches
+    const ObsbotProductType pType = m_dev->productType();
+    const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
+
+    // 1. Parameter switches (verified on Tiny 3 Lite hardware via sdk-probe)
     if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeGesture, on) == 0) okCount++;
     if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, on) == 0) okCount++;
     if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeZoom, on) == 0) okCount++;
-    // 4. Legacy UVC extension switch (Tiny 1, Tiny 4K)
-    if (m_dev->cameraSetGestureControlU(on, 0, on, 200) == 0) okCount++;
+
+    // 2. Dedicated switches (Tiny 2, Tiny 3 / Lite, Tail Air)
+    if (m_dev->aiSetGestureTargetSelectR(on) == 0) okCount++;
+    if (m_dev->aiSetGestureZoomR(on) == 0) okCount++;
+
+    // 3. Individual gesture switches
+    if (m_dev->aiSetGestureCtrlIndividualR(0, on) == 0) okCount++;
+    if (m_dev->aiSetGestureCtrlIndividualR(1, on) == 0) okCount++;
+    if (m_dev->aiSetGestureCtrlIndividualR(2, on) == 0) okCount++;
+
+    // 4. Legacy UVC extension switch (Tiny 1, Tiny 4K, Meet2 only - NEVER call on Tiny 3)
+    if (!isTiny3) {
+        if (m_dev->cameraSetGestureControlU(on, 0, on, 200) == 0) okCount++;
+    }
 
     return (okCount > 0) ? 0 : -1;
 }
