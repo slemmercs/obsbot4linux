@@ -29,6 +29,8 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.profile().supportsExposure == true);
     CHECK(tiny3Lite.profile().supportsFaceAe == true);
     CHECK(tiny3Lite.profile().supportsTrackSpeed == true);
+    CHECK(tiny3Lite.profile().supportsGroupTracking == true);
+    CHECK(tiny3Lite.profile().supportsSpeechMode == false);
 
     // 2. Meet Series Mock initialization & fixed-mount validation
     MockCameraDevice meetCam(5, QStringLiteral("Meet"));
@@ -87,15 +89,11 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.getAudioMode(aMode) == 0);
     CHECK(aMode == AudioMode::DirectionalFront);
 
-    // 3d. Group Tracking & Speech mode verification
+    // 3d. Group Tracking verification
     CHECK(tiny3Lite.setAiMode(AiTrackingMode::Group) == 0);
     int checkAiMode = 0, checkAiSub = 0;
     CHECK(tiny3Lite.getAiMode(checkAiMode, checkAiSub) == 0);
     CHECK(checkAiMode == static_cast<int>(AiTrackingMode::Group));
-
-    CHECK(tiny3Lite.setAiMode(AiTrackingMode::Speech) == 0);
-    CHECK(tiny3Lite.getAiMode(checkAiMode, checkAiSub) == 0);
-    CHECK(checkAiMode == static_cast<int>(AiTrackingMode::Speech));
 
     // 3e. Hardware Preset save, get, recall & delete verification
     CHECK(tiny3Lite.saveHardwarePreset(1, 12.0, -15.0, 1.5, QStringLiteral("Preset 2"), true, 2) == 0);

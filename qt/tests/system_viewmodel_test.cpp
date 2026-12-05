@@ -85,14 +85,26 @@ int main(int argc, char **argv) {
     CHECK(vm.audioMode() == 2);
     CHECK(audioModeChanged);
 
+    // 2b. QML / Qt Meta-Object invokability regression tests
+    CHECK(QMetaObject::invokeMethod(&vm, "setLedEnabled", Q_ARG(bool, false)));
+    CHECK(vm.ledEnabled() == false);
+    CHECK(QMetaObject::invokeMethod(&vm, "setLedBrightness", Q_ARG(int, 3)));
+    CHECK(vm.ledBrightness() == 3);
+    CHECK(QMetaObject::invokeMethod(&vm, "setAudioMode", Q_ARG(int, 1)));
+    CHECK(vm.audioMode() == 1);
+    CHECK(vm.setProperty("ledEnabled", true));
+    CHECK(vm.ledEnabled() == true);
+    CHECK(vm.setProperty("audioMode", 2));
+    CHECK(vm.audioMode() == 2);
+
     // 3. Reload from disk to verify persistence
     SystemViewModel vm2(nullptr);
     CHECK(vm2.sleepOnExit() == true);
     CHECK(vm2.autoSleepIndex() == 3);
     CHECK(vm2.micSleepIndex() == 2);
     CHECK(vm2.gestureLowTraffic() == true);
-    CHECK(vm2.ledEnabled() == false);
-    CHECK(vm2.ledBrightness() == 4);
+    CHECK(vm2.ledEnabled() == true);
+    CHECK(vm2.ledBrightness() == 3);
     CHECK(vm2.audioMode() == 2);
 
     // 4. Telemetry updates

@@ -20,7 +20,7 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
     p.supportsGestureControl = true;
     p.supportsVoiceControl = true;
     p.supportsGroupTracking = true;
-    p.supportsSpeechMode = true;
+    p.supportsSpeechMode = false;
 
     p.supportsImageTuning = true;
     p.supportsWhiteBalance = true;

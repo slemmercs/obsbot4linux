@@ -230,7 +230,7 @@ Item {
                     Layout.alignment: Qt.AlignLeft
                     options: ["Omnidirectional", "Stereo", "Voice Focus"]
                     currentIndex: cam.systemVM.audioMode
-                    onActivated: (i) => cam.systemVM.setAudioMode(i)
+                    onActivated: (i) => cam.systemVM.audioMode = i
                 }
             }
         }
@@ -265,7 +265,7 @@ Item {
                         text: cam.systemVM.ledEnabled ? "On" : "Stealth"
                         tone: Theme.live
                         checked: cam.systemVM.ledEnabled
-                        onToggled: (c) => cam.systemVM.setLedEnabled(c)
+                        onToggled: (c) => cam.systemVM.ledEnabled = c
                     }
                 }
 
@@ -276,9 +276,9 @@ Item {
                     Text { text: "Brightness"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
                     Segmented {
                         Layout.fillWidth: true
-                        options: ["1 (Low)", "2 (Med)", "3 (High)", "4 (Max)"]
-                        currentIndex: Math.max(0, cam.systemVM.ledBrightness - 1)
-                        onActivated: (i) => cam.systemVM.setLedBrightness(i + 1)
+                        options: ["1 (Low)", "2 (Med)", "3 (High)"]
+                        currentIndex: Math.max(0, Math.min(2, cam.systemVM.ledBrightness - 1))
+                        onActivated: (i) => cam.systemVM.ledBrightness = i + 1
                     }
                 }
             }

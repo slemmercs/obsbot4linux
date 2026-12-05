@@ -38,33 +38,17 @@ public:
                             QObject *parent = nullptr);
 
     bool sleepOnExit() const { return m_settings.sleepOnExit; }
-    void setSleepOnExit(bool on);
-
     int autoSleepIndex() const { return m_settings.autoSleepIdx; }
-    void setAutoSleepIndex(int idx);
-
     int micSleepIndex() const { return m_settings.micSleepIdx; }
-    void setMicSleepIndex(int idx);
-
     int autoSleepDevice() const { return m_autoSleepDevice; }
     int micSleepDevice() const { return m_micSleepDevice; }
-
     bool gestureLowTraffic() const { return m_settings.gestureLowTraffic; }
-    void setGestureLowTraffic(bool on);
-
     bool ledEnabled() const { return m_settings.ledEnabled; }
-    void setLedEnabled(bool on);
-
     int ledBrightness() const { return m_settings.ledBrightness; }
-    void setLedBrightness(int level);
-
     int audioMode() const { return m_settings.audioMode; }
-    void setAudioMode(int mode);
-
     bool supportsLedControl() const;
     bool supportsLedBrightness() const;
     bool supportsAudioModes() const;
-
     int streamFps() const { return m_streamFps; }
     QString appVersion() const;
 
@@ -73,6 +57,13 @@ public:
     Q_INVOKABLE void resetToDefaults();
 
 public slots:
+    void setSleepOnExit(bool on);
+    void setAutoSleepIndex(int idx);
+    void setMicSleepIndex(int idx);
+    void setGestureLowTraffic(bool on);
+    void setLedEnabled(bool on);
+    void setLedBrightness(int level);
+    void setAudioMode(int mode);
     void copyToClipboard(const QString &text);
     void applyPowerSettings(const QString &why = QStringLiteral("manual"));
     void onConnectionStateChanged(Obsbot::ConnectionState state, const Obsbot::DeviceIdentity &identity);

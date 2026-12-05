@@ -89,10 +89,6 @@ bool TrackingViewModel::supportsGroupTracking() const {
     return m_caps ? m_caps->isSupported(ControlKey::GroupTracking) : false;
 }
 
-bool TrackingViewModel::supportsSpeechMode() const {
-    return m_caps ? m_caps->isSupported(ControlKey::SpeechTracking) : false;
-}
-
 bool TrackingViewModel::supportsFraming() const {
     return m_caps ? m_caps->isSupported(ControlKey::TrackingFraming) : true;
 }

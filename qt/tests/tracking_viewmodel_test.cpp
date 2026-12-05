@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
 
     CapabilityService caps;
-    caps.setDeviceProfile(DeviceProfileRegistry::tiny3Profile());
+    caps.setDeviceProfile(DeviceProfileRegistry::tiny3LiteProfile());
     StateReconciler reconciler;
 
     TrackingViewModel vm(nullptr, &reconciler, &caps);
@@ -34,10 +34,8 @@ int main(int argc, char **argv) {
     // 2. Capability checks
     CHECK(vm.supportsAiTracking() == true);
     CHECK(vm.supportsGroupTracking() == true);
-    CHECK(vm.supportsSpeechMode() == true);
     CHECK(vm.supportsGesture() == true);
     CHECK(vm.groupTracking() == false);
-    CHECK(vm.speechMode() == false);
 
     // 3. Stage intent through reconciler
     bool aiModeChanged = false;
@@ -112,6 +110,17 @@ int main(int argc, char **argv) {
     app.processEvents();
     CHECK(vm.gestureTestActive() == false);
     CHECK(vm.gestureTestRemaining() == 0);
+
+    // 8. QML / Qt Meta-Object invokability regression tests
+    CHECK(QMetaObject::invokeMethod(&vm, "setAiMode", Q_ARG(int, 2)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setAiTracking", Q_ARG(bool, false)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setGroupTracking", Q_ARG(bool, true)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setFramingIndex", Q_ARG(int, 2)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setTrackSpeed", Q_ARG(int, 2)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setFaceFocus", Q_ARG(bool, false)));
+    CHECK(QMetaObject::invokeMethod(&vm, "setGestureControl", Q_ARG(bool, false)));
+    CHECK(vm.setProperty("aiTracking", true));
+    CHECK(vm.setProperty("groupTracking", false));
 
     if (failures == 0) {
         std::printf("ALL TRACKING VIEWMODEL TESTS PASSED\n");

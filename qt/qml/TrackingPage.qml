@@ -72,7 +72,7 @@ RowLayout {
                         enabled: cam.connectionVM.connected && cam.trackingVM.supportsAiTracking
                         busy: cam.trackingVM.aiPending && cam.trackingVM.aiMode === 2
                         checked: cam.trackingVM.aiMode === 2
-                        onToggled: (c) => cam.trackingVM.setAiMode(c ? 2 : 0)
+                        onToggled: (c) => cam.trackingVM.aiTracking = c
                     }
                     ToggleChip {
                         Layout.fillWidth: true
@@ -81,14 +81,6 @@ RowLayout {
                         busy: cam.trackingVM.aiPending && cam.trackingVM.groupTracking
                         checked: cam.trackingVM.groupTracking
                         onToggled: (c) => cam.trackingVM.groupTracking = c
-                    }
-                    ToggleChip {
-                        Layout.fillWidth: true
-                        text: "Presentation"; tone: Theme.busy
-                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsSpeechMode
-                        busy: cam.trackingVM.aiPending && cam.trackingVM.speechMode
-                        checked: cam.trackingVM.speechMode
-                        onToggled: (c) => cam.trackingVM.speechMode = c
                     }
                 }
 
