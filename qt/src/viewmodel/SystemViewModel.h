@@ -81,6 +81,7 @@ signals:
     void capabilitiesChanged();
     void streamFpsChanged();
     void settingsSaved();
+    void defaultsReset();
     void logMessage(const QString &kind, const QString &message);
 
 private:

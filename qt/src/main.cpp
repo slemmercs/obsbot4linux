@@ -19,7 +19,42 @@
 #include "CameraController.h"
 #include "PreviewEngine.h"
 
+#include <QDateTime>
+#include <QFile>
+#include <QTextStream>
+#include <QMutex>
+#include <QMutexLocker>
+
+static void obsbotLogHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg) {
+    Q_UNUSED(context);
+    const char *level = "DEBUG";
+    switch (type) {
+    case QtDebugMsg: level = "DEBUG"; break;
+    case QtInfoMsg: level = "INFO"; break;
+    case QtWarningMsg: level = "WARN"; break;
+    case QtCriticalMsg: level = "CRIT"; break;
+    case QtFatalMsg: level = "FATAL"; break;
+    }
+    const QString timestamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm:ss.zzz"));
+    const QString formatted = QStringLiteral("[%1] [%2] %3\n").arg(timestamp, QString::fromLatin1(level), msg);
+
+    std::fprintf(stderr, "%s", qPrintable(formatted));
+
+    static QMutex s_logMutex;
+    QMutexLocker locker(&s_logMutex);
+    static QFile logFile(QStringLiteral("/tmp/obsbot4linux.log"));
+    if (logFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        QTextStream stream(&logFile);
+        stream << formatted;
+        stream.flush();
+        logFile.close();
+    }
+}
+
+
 int main(int argc, char **argv) {
+    qInstallMessageHandler(obsbotLogHandler);
+
     int waitMs = 6000;
     bool selfTest = false;
 

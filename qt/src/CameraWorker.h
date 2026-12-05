@@ -72,6 +72,7 @@ public slots:
     void cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing);
     void cmdPresetClear(int idx);
     void cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing, double speed);
+    void cmdResetToDefaults();
     void cmdFactoryReset();
 
     // VELOCITY (hold-to-move) PTZ — gated behind four safety stops, per the
@@ -156,6 +157,14 @@ private:
     void onDevChanged(const QString &sn, bool plugged);
 
     static void sdkStatusTrampoline(void *param, const void *data);
+
+    Obsbot::DeviceLifecycle m_lifecycle{Obsbot::DeviceLifecycle::Disconnected};
+    uint64_t m_lifecycleGen{0};
+    QTimer *m_wakePollTimer = nullptr;
+    int m_wakePollTicks = 0;
+
+    void transitionLifecycle(Obsbot::DeviceLifecycle newState);
+
 
     std::unique_ptr<Obsbot::ICameraDevice> m_cameraDevice;
     QString m_sn;

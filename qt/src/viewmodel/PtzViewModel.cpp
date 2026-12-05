@@ -163,4 +163,11 @@ void PtzViewModel::setFovIndex(int idx) {
     }
 }
 
+void PtzViewModel::syncFovIndex(int idx) {
+    if (m_fovIndex != idx) {
+        m_fovIndex = idx;
+        emit fovIndexChanged();
+    }
+}
+
 } // namespace Obsbot

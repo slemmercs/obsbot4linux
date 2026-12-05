@@ -36,6 +36,7 @@ public:
     bool zoomValid() const { return m_zoomValid; }
     int fovIndex() const { return m_fovIndex; }
     void setFovIndex(int idx);
+    void syncFovIndex(int idx);
 
     int moveStepDeg() const { return m_moveStepDeg; }
     void setMoveStepDeg(int deg);

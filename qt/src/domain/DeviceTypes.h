@@ -37,6 +37,16 @@ enum class AudioMode {
     Stereo = 1,
     DirectionalFront = 2
 };
+enum class DeviceLifecycle {
+    Disconnected = 0,
+    Sleeping = 1,
+    Waking = 2,
+    LoadingState = 3,
+    Ready = 4,
+    Fault = 5
+};
+
+
 
 enum class TrackingFramingTarget {
     FullBody = 0,

@@ -18,7 +18,7 @@ namespace {
 constexpr float kPitchMin = -90.0f, kPitchMax = 90.0f;
 constexpr float kYawMin = -120.0f, kYawMax = 120.0f;
 // Stale-AI-status grace after a confirmed AI-off (device pushes lag 2–3 s).
-constexpr qint64 kAiOffGraceMs = 4000;
+constexpr qint64 kAiOffGraceMs = 5000;
 // Gesture-friendly status cadence: one status refresh per this interval while
 // gesture control is on. The camera's gesture recognizer is suppressed by the
 // SDK's ~2–3 s status polling (hardware-confirmed via the quiet-test), so the
@@ -186,9 +186,16 @@ void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
     Obsbot::EventBus::instance().connectionStateChanged(
         Obsbot::ConnectionState::Connected, m_cameraDevice->identity());
 
-    // Read real zoom + current image params once now (blocking getters, safe here).
-    refreshZoom();
-    cmdReadImageParams();
+    // Initialize lifecycle based on device run state
+    Device::CameraStatus st = d->cameraStatus();
+    if (st.tiny.dev_status == Device::DevStatusSleep) {
+        transitionLifecycle(Obsbot::DeviceLifecycle::Sleeping);
+    } else {
+        transitionLifecycle(Obsbot::DeviceLifecycle::LoadingState);
+        refreshZoom();
+        cmdReadImageParams();
+        transitionLifecycle(Obsbot::DeviceLifecycle::Ready);
+    }
 
     // Query on-device presets to align hardware and local storage
     std::array<Obsbot::CameraPreset, 3> hwPresets{};
@@ -236,38 +243,34 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     // aiMode>0 means some AI mode is engaged (includes AiWorkModeSwitching=6).
     // Treating "switching" as tracking is the safe choice for the gimbal guard.
     //
-    // Stale-push suppression, ONE push, both directions. The device's status
-    // lags a confirmed AI command by up to a push cycle (2–3 s):
-    //  * after AI-OFF, a stale push still reports the old AI mode — taking it
-    //    at face value re-arms the AI-owns-gimbal guard and blocks the moves
-    //    users expect right after turning AI off (incl. the auto return-preset);
-    //  * after AI-ON, a stale push still reports None — taking it at face value
-    //    flickered the chip off and fired a bogus "device disengaged" hint.
-    // Each grace window swallows exactly ONE contradicting push and then closes
-    // (review finding: a blanket 4 s rewrite also swallowed a GENUINE palm
-    // re-engage within the window, releasing the gimbal guard while the device
-    // was really tracking — one-shot bounds that to a single push).
-    if (aiMode > Device::AiWorkModeNone
-        && m_aiOffGrace.isValid() && m_aiOffGrace.elapsed() < kAiOffGraceMs) {
-        aiMode = Device::AiWorkModeNone;   // stale on-push right after our off
-        m_aiOffGrace.invalidate();
-    } else if (aiMode <= Device::AiWorkModeNone
-               && m_aiOnGrace.isValid() && m_aiOnGrace.elapsed() < kAiOffGraceMs) {
-        aiMode = m_lastAiOnMode;           // stale off-push right after our on
-        m_aiOnGrace.invalidate();
-    } else if (aiMode <= Device::AiWorkModeNone) {
-        m_aiOffGrace.invalidate();         // device caught up; graces settled
+    const bool isTiny3 = (m_cameraDevice && (m_cameraDevice->identity().rawEnumId == 18 || m_cameraDevice->identity().rawEnumId == 19));
+
+    if (isTiny3) {
+        // Tiny 3 firmware does not populate tiny.ai_mode in the legacy UVC status block push.
+        // We preserve the commanded tracking state.
+        aiMode = m_aiTracking ? m_lastAiOnMode : Device::AiWorkModeNone;
+        aiSubMode = m_latestTelemetry.rawAiSubMode;
     } else {
-        m_aiOnGrace.invalidate();
+        // Stale-push suppression during grace windows for legacy Tiny devices.
+        if (aiMode > Device::AiWorkModeNone
+            && m_aiOffGrace.isValid() && m_aiOffGrace.elapsed() < kAiOffGraceMs) {
+            aiMode = Device::AiWorkModeNone;   // stale on-push during grace window
+        } else if (aiMode <= Device::AiWorkModeNone
+                   && m_aiOnGrace.isValid() && m_aiOnGrace.elapsed() < kAiOffGraceMs) {
+            aiMode = m_lastAiOnMode;           // stale off-push during grace window
+        } else if (aiMode <= Device::AiWorkModeNone) {
+            m_aiOffGrace.invalidate();         // device caught up; graces settled
+        } else {
+            m_aiOnGrace.invalidate();
+        }
+        m_aiTracking = (aiMode > Device::AiWorkModeNone);
     }
-    m_aiTracking = (aiMode > Device::AiWorkModeNone);
 
     // Refresh real zoom from the getter (1.0–2.0). Runs on the worker thread,
     // serialized with commands — never on the SDK callback thread.
     double z = 0.0;
     const bool zok = (m_cameraDevice->getZoom(z) == 0);
     const int normRun = runStateFromDev(runStatus);
-    const bool isTiny3 = (m_cameraDevice && (m_cameraDevice->identity().rawEnumId == 18 || m_cameraDevice->identity().rawEnumId == 19));
     const int effectiveAiSub = isTiny3 ? m_latestTelemetry.rawAiSubMode : aiSubMode;
     emit statusUpdate(normRun, aiMode, effectiveAiSub, z, zok);
     emit auxStatus(faceFocus != 0, hdr != 0, hdrSupport != 0, fps, sleepMicro, autoSleepSec);
@@ -298,6 +301,20 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     telem.timestamp = std::chrono::steady_clock::now();
     m_latestTelemetry = telem;
     Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+
+    // Keep lifecycle aligned with device run state (ignore sleep reports while actively waking)
+    if (normRun == 2) {
+        if (m_lifecycle != Obsbot::DeviceLifecycle::Sleeping 
+            && m_lifecycle != Obsbot::DeviceLifecycle::Waking 
+            && m_lifecycle != Obsbot::DeviceLifecycle::Disconnected) {
+            transitionLifecycle(Obsbot::DeviceLifecycle::Sleeping);
+        }
+    } else if (normRun == 1) {
+        if (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping) {
+            transitionLifecycle(Obsbot::DeviceLifecycle::LoadingState);
+            transitionLifecycle(Obsbot::DeviceLifecycle::Ready);
+        }
+    }
 }
 
 void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
@@ -305,6 +322,10 @@ void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
     if (!plugged) {
         // Unplug. If it's our device (or we can no longer see any), drop it.
         if (m_cameraDevice && (sn == m_sn || sn.isEmpty())) {
+            transitionLifecycle(Obsbot::DeviceLifecycle::Disconnected);
+            if (m_wakePollTimer) {
+                m_wakePollTimer->stop();
+            }
             emit logLine("warn", QStringLiteral("device unplugged (SN %1)").arg(m_sn));
             m_cameraDevice->enableStatusCallback(false);
             m_cameraDevice.reset();
@@ -322,6 +343,20 @@ void CameraWorker::onDevChanged(const QString &sn, bool plugged) {
 // ---------------------------------------------------------------------------
 // Command helpers
 // ---------------------------------------------------------------------------
+void CameraWorker::transitionLifecycle(Obsbot::DeviceLifecycle newState) {
+    if (m_lifecycle == newState) return;
+    const char *stateNames[] = {"Disconnected", "Sleeping", "Waking", "LoadingState", "Ready", "Fault"};
+    const char *oldName = stateNames[static_cast<int>(m_lifecycle)];
+    const char *newName = stateNames[static_cast<int>(newState)];
+    m_lifecycle = newState;
+    ++m_lifecycleGen;
+    emit logLine("lifecycle", QStringLiteral("lifecycle: %1 → %2 (gen %3)")
+                                  .arg(QString::fromLatin1(oldName), QString::fromLatin1(newName))
+                                  .arg(m_lifecycleGen));
+    qDebug("[worker] lifecycle: %s -> %s (gen %llu)", oldName, newName, static_cast<unsigned long long>(m_lifecycleGen));
+}
+
+
 bool CameraWorker::requireDevice(const QString &action) {
     if (m_cameraDevice && m_cameraDevice->isConnected()) return true;
     emit commandResult(action, false, -1, QStringLiteral("no device connected"));
@@ -344,13 +379,13 @@ bool CameraWorker::aiOwnsGimbal(const QString &action) {
 }
 
 bool CameraWorker::ensureAiDisengagedForManualMove(const QString &action) {
-    if (!m_aiTracking) return true;
+    if (!m_aiTracking && m_latestTelemetry.rawAiMode <= Device::AiWorkModeNone) return true;
     emit logLine("cmd", QStringLiteral("%1: disengaging AI tracking for manual gimbal move").arg(action));
     const int rc = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
     const bool ok = (rc == 0);
     if (ok) {
         m_cameraDevice->gimbalStop();
-        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
         m_aiTracking = false;
         m_aiOffGrace.start();
         m_aiOnGrace.invalidate();
@@ -379,17 +414,74 @@ void CameraWorker::cmdWake() {
     const QString a = QStringLiteral("wake");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ wake"));
+
+    if (m_wakePollTimer) {
+        m_wakePollTimer->stop();
+    }
+
+    transitionLifecycle(Obsbot::DeviceLifecycle::Waking);
+    const uint64_t thisGen = m_lifecycleGen;
+
     const int rc = m_cameraDevice->wake();
     const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, ok ? QStringLiteral("awake") : QStringLiteral("failed"));
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("waking") : QStringLiteral("failed"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("wake  rc=%1").arg(rc));
-    statusPulse();   // wake edge must reach the UI now, not at the next duty tick
+
+    if (!ok) {
+        transitionLifecycle(Obsbot::DeviceLifecycle::Fault);
+        return;
+    }
+
+    if (!m_wakePollTimer) {
+        m_wakePollTimer = new QTimer(this);
+    }
+    m_wakePollTicks = 0;
+    m_wakePollTimer->disconnect();
+    connect(m_wakePollTimer, &QTimer::timeout, this, [this, thisGen]() {
+        if (m_lifecycleGen != thisGen || m_lifecycle != Obsbot::DeviceLifecycle::Waking) {
+            m_wakePollTimer->stop();
+            return;
+        }
+
+        m_wakePollTicks++;
+
+        Obsbot::GimbalAttitude att{};
+        const int attRc = m_cameraDevice ? m_cameraDevice->getGimbalAttitude(att) : -1;
+        // Pitch < 60° means camera head has raised from downward park (~84°)
+        if (attRc == 0 && att.pitchDeg < 60.0) {
+            m_wakePollTimer->stop();
+            transitionLifecycle(Obsbot::DeviceLifecycle::LoadingState);
+            refreshZoom();
+            cmdReadImageParams();
+            transitionLifecycle(Obsbot::DeviceLifecycle::Ready);
+            emit commandResult(QStringLiteral("wake"), true, 0, QStringLiteral("awake and leveled"));
+            emit logLine("ok", QStringLiteral("camera awake and leveled (pitch %1°)").arg(att.pitchDeg, 0, 'f', 1));
+            statusPulse();
+            return;
+        }
+
+        // Timeout after 25 ticks * 100ms = 2.5 seconds
+        if (m_wakePollTicks >= 25) {
+            m_wakePollTimer->stop();
+            emit logLine("warn", QStringLiteral("wake unpark check timed out — proceeding to Ready"));
+            transitionLifecycle(Obsbot::DeviceLifecycle::Ready);
+            statusPulse();
+        }
+    });
+    m_wakePollTimer->start(100);
 }
 
 void CameraWorker::cmdSleep() {
     const QString a = QStringLiteral("sleep");
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ sleep"));
+
+    if (m_wakePollTimer) {
+        m_wakePollTimer->stop();
+    }
+
+    transitionLifecycle(Obsbot::DeviceLifecycle::Sleeping);
+    m_cameraDevice->gimbalStop();
     const int rc = m_cameraDevice->sleep();
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc, ok ? QStringLiteral("asleep") : QStringLiteral("failed"));
@@ -400,6 +492,14 @@ void CameraWorker::cmdSleep() {
 void CameraWorker::cmdCenter() {
     const QString a = QStringLiteral("center");
     if (!requireDevice(a)) return;
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        const QString msg = (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping)
+                                ? QStringLiteral("Camera is asleep — wake camera first")
+                                : QStringLiteral("Camera is busy or not ready");
+        emit commandResult(a, false, -1, msg);
+        emit logLine("warn", QStringLiteral("%1: rejected (%2)").arg(a, msg));
+        return;
+    }
     if (aiOwnsGimbal(a)) return;                 // CODE_REVIEW #4
     emit logLine("cmd", QStringLiteral("→ center"));
     const int rc = m_cameraDevice->gimbalReset();       // bounded reset to home
@@ -413,6 +513,14 @@ void CameraWorker::cmdNudge(int dir, double stepDeg, double speed) {
     const char *names[] = {"ptz up", "ptz down", "ptz left", "ptz right"};
     const QString a = QString::fromLatin1(dir >= 0 && dir < 4 ? names[dir] : "ptz");
     if (!requireDevice(a)) return;
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        const QString msg = (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping)
+                                ? QStringLiteral("Camera is asleep — wake camera first")
+                                : QStringLiteral("Camera is busy or not ready");
+        emit commandResult(a, false, -1, msg);
+        emit logLine("warn", QStringLiteral("%1: rejected (%2)").arg(a, msg));
+        return;
+    }
     if (aiOwnsGimbal(a)) return;                 // CODE_REVIEW #4
 
     // Direction → axis sign. INVERTED vs the GTK PoC per Rex's hardware test
@@ -500,6 +608,14 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
 
 void CameraWorker::cmdSetAi(int mode, int subMode, const QString &action) {
     if (!requireDevice(action)) return;
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        const QString msg = (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping)
+                                ? QStringLiteral("Camera is asleep — wake camera first")
+                                : QStringLiteral("Camera is busy or not ready");
+        emit commandResult(action, false, -1, msg);
+        emit logLine("warn", QStringLiteral("%1: rejected (%2)").arg(action, msg));
+        return;
+    }
     if (m_latestTelemetry.rawAiMode == 6 && mode != 0) {
         emit logLine("warn", QStringLiteral("camera is switching AI modes — command deferred"));
         emit commandResult(action, false, -1, QStringLiteral("switching"));
@@ -801,6 +917,14 @@ void CameraWorker::cmdReadImageParams() {
 void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing) {
     const QString a = QStringLiteral("preset %1 save").arg(idx + 1);
     if (!requireDevice(a)) return;
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        const QString msg = (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping)
+                                ? QStringLiteral("Camera is asleep — wake camera first")
+                                : QStringLiteral("Camera is busy or not ready");
+        emit commandResult(a, false, -1, msg);
+        emit logLine("warn", QStringLiteral("%1: rejected (%2)").arg(a, msg));
+        return;
+    }
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
     Obsbot::GimbalAttitude att{};
     if (m_cameraDevice->getGimbalAttitude(att) != 0) {
@@ -837,9 +961,17 @@ void CameraWorker::cmdPresetClear(int idx) {
 void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing, double speed) {
     const QString a = QStringLiteral("preset %1 go").arg(idx + 1);
     if (!requireDevice(a)) return;
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        const QString msg = (m_lifecycle == Obsbot::DeviceLifecycle::Sleeping)
+                                ? QStringLiteral("Camera is asleep — wake camera first")
+                                : QStringLiteral("Camera is busy or not ready");
+        emit commandResult(a, false, -1, msg);
+        emit logLine("warn", QStringLiteral("%1: rejected (%2)").arg(a, msg));
+        return;
+    }
 
     // Disengage AI tracking first if active, so gimbal can slew to preset coordinates cleanly
-    if (m_aiTracking) {
+    if (m_aiTracking || m_latestTelemetry.rawAiMode > Device::AiWorkModeNone) {
         ensureAiDisengagedForManualMove(a);
     }
 
@@ -867,29 +999,21 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 
     // If preset requested AI tracking, engage it after PTZ move
     if (aiTrack) {
-        if (!hwRecalled) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
-            m_aiTracking = (rcAi == 0);
-            m_aiOnGrace.start();
-            m_aiOffGrace.invalidate();
-            m_latestTelemetry.rawAiMode = (rcAi == 0) ? 2 : 0;
-            m_latestTelemetry.rawAiSubMode = framing;
-            m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
-            Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
-            emit logLine(rcAi == 0 ? "ok" : "warn",
-                         QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
-                             .arg(idx + 1).arg(framing).arg(rcAi));
-        } else {
-            m_aiTracking = true;
-            m_aiOnGrace.start();
-            m_aiOffGrace.invalidate();
-            m_latestTelemetry.rawAiMode = 2;
-            m_latestTelemetry.rawAiSubMode = framing;
-            m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
-            Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
-        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
+        m_aiTracking = (rcAi == 0);
+        m_aiOnGrace.start();
+        m_aiOffGrace.invalidate();
+        m_latestTelemetry.rawAiMode = (rcAi == 0) ? 2 : 0;
+        m_latestTelemetry.rawAiSubMode = framing;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+        emit logLine(rcAi == 0 ? "ok" : "warn",
+                     QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
+                         .arg(idx + 1).arg(framing).arg(rcAi));
     } else {
+        // Preset did not request AI tracking: ensure hardware AI tracking is off
+        m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
         m_aiTracking = false;
         m_aiOffGrace.start();
         m_aiOnGrace.invalidate();
@@ -905,13 +1029,59 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
     statusPulse();
 }
 
+void CameraWorker::cmdResetToDefaults() {
+    const QString a = QStringLiteral("reset settings");
+    if (!requireDevice(a)) return;
+    emit logLine("cmd", QStringLiteral("→ resetting settings to defaults…"));
+
+    // Disengage AI tracking
+    m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
+    m_aiTracking = false;
+    m_aiOffGrace.start();
+    m_aiOnGrace.invalidate();
+
+    // Settle gimbal MCU before position reset
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Center gimbal and reset zoom
+    m_cameraDevice->gimbalReset();
+    m_cameraDevice->setZoom(1.0);
+
+    // Reset image parameters to defaults (50) and white balance to Auto (5000K)
+    m_cameraDevice->setImageParam(QStringLiteral("brightness"), 50);
+    m_cameraDevice->setImageParam(QStringLiteral("contrast"), 50);
+    m_cameraDevice->setImageParam(QStringLiteral("saturation"), 50);
+    m_cameraDevice->setImageParam(QStringLiteral("sharpness"), 50);
+    m_cameraDevice->setWhiteBalance(Obsbot::WhiteBalanceMode::Auto, 5000);
+
+    m_latestTelemetry.rawAiMode = 0;
+    m_latestTelemetry.rawAiSubMode = 0;
+    m_latestTelemetry.zoomRatio = 1.0;
+    m_latestTelemetry.tiltDeg = 0.0;
+    m_latestTelemetry.panDeg = 0.0;
+    m_latestTelemetry.brightness = 50;
+    m_latestTelemetry.contrast = 50;
+    m_latestTelemetry.saturation = 50;
+    m_latestTelemetry.sharpness = 50;
+    m_latestTelemetry.wbMode = 0;
+    m_latestTelemetry.wbTemp = 5000;
+    m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+    Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+
+    emit imageParams(50, 50, 50, 50);
+    emit whiteBalanceParams(0, 5000);
+    emit zoomUpdate(1.0, true);
+
+    emit logLine("ok", QStringLiteral("settings reset to defaults (ok)"));
+    emit commandResult(a, true, 0, QStringLiteral("ok"));
+    statusPulse();
+}
+
 void CameraWorker::cmdFactoryReset() {
     const QString a = QStringLiteral("factory reset");
     if (!requireDevice(a)) return;
-    emit logLine("cmd", QStringLiteral("→ resetting device to factory defaults…"));
+    emit logLine("cmd", QStringLiteral("→ resetting device to factory defaults (hardware reboot)…"));
     const int rc = m_cameraDevice->resetToFactoryDefaults();
-    m_cameraDevice->gimbalReset();
-    m_cameraDevice->setZoom(1.0);
     m_aiTracking = false;
     m_latestTelemetry.rawAiMode = 0;
     m_latestTelemetry.rawAiSubMode = 0;
@@ -922,6 +1092,9 @@ void CameraWorker::cmdFactoryReset() {
     Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("factory reset  rc=%1 %2").arg(rc).arg(rc == 0 ? "(ok)" : "(error)"));
     emit commandResult(a, rc == 0, rc, rc == 0 ? QStringLiteral("ok") : QStringLiteral("error"));
+    // The device reboots after a factory reset; transition lifecycle to Disconnected so no
+    // subsequent commands target the rebooting MCU until USB re-enumeration completes.
+    transitionLifecycle(Obsbot::DeviceLifecycle::Disconnected);
 }
 
 // ---------------------------------------------------------------------------
@@ -929,6 +1102,9 @@ void CameraWorker::cmdFactoryReset() {
 // ---------------------------------------------------------------------------
 void CameraWorker::cmdGimbalVelocity(double pitchSpeed, double yawSpeed) {
     if (!m_cameraDevice) return;   // silent: this is called on a repeating timer while dragging
+    if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+        return;
+    }
     if (m_aiTracking) {
         if (!ensureAiDisengagedForManualMove(QStringLiteral("ptz velocity"))) {
             if (!m_velocityBlockedLogged) {
@@ -1017,6 +1193,10 @@ void CameraWorker::cmdQuietMode(int seconds) {
 // ---------------------------------------------------------------------------
 void CameraWorker::shutdown() {
     m_shuttingDown = true;
+    transitionLifecycle(Obsbot::DeviceLifecycle::Disconnected);
+    if (m_wakePollTimer) {
+        m_wakePollTimer->stop();
+    }
     if (m_pollTimer) m_pollTimer->stop();
     if (m_statusDutyTimer) m_statusDutyTimer->stop();
     if (m_velocityActive && m_cameraDevice) m_cameraDevice->gimbalStop();   // stop any in-flight motion

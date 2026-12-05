@@ -115,11 +115,15 @@ void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     default:                     telem.runState = RunStatus::Unknown; break;
     }
 
-    telem.rawAiMode = st->tiny.ai_mode;
     const ObsbotProductType pType = self->m_dev ? self->m_dev->productType() : ObsbotProdTiny;
-    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+    const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
+    if (isTiny3) {
+        // On Tiny 3 / Tiny 3 Lite, the firmware does not populate tiny.ai_mode or tiny.ai_sub_mode
+        // in the legacy UVC status block push. We maintain commanded tracking state locally.
+        telem.rawAiMode = self->m_lastAiMode;
         telem.rawAiSubMode = self->m_lastAiSubMode;
     } else {
+        telem.rawAiMode = st->tiny.ai_mode;
         telem.rawAiSubMode = st->tiny.ai_sub_mode;
     }
     telem.faceAutofocus = (st->tiny.face_auto_focus != 0);
@@ -135,8 +139,10 @@ void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     telem.timestamp = std::chrono::steady_clock::now();
 
     self->m_lastStatus = telem.runState;
-    self->m_lastAiMode = telem.rawAiMode;
-    self->m_lastAiSubMode = telem.rawAiSubMode;
+    if (!isTiny3) {
+        self->m_lastAiMode = telem.rawAiMode;
+        self->m_lastAiSubMode = telem.rawAiSubMode;
+    }
 
     if (self->m_statusCb) {
         self->m_statusCb(telem);
@@ -253,32 +259,36 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
             m_dev->aiSetEnabledR(true);
             m_dev->aiSetAiAutoZoomR(true);
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeGroup, Device::AiTrackSubModeTypeHumanNormal);
+            m_dev->aiSetTargetSelectR(true);
             qDebug("[bridge] Tiny3 setAiMode(Group) -> workMode rc=%d", rc_mode);
             return rc_mode;
         } else {
             m_dev->aiSetEnabledR(true);
-            Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanNormal;
+            Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanFullBody;
             Device::DevTargetZoomType zType = Device::DevTargetZoomTypeFullBody;
-            if (subMode == 0) {
-                s = Device::AiTrackSubModeTypeHumanNormal;
-                zType = Device::DevTargetZoomTypeFullBody;
-            } else if (subMode == 1) {
+            const int effectiveSub = (subMode >= 0) ? subMode : m_lastAiSubMode;
+            if (effectiveSub == 1) {
                 s = Device::AiTrackSubModeTypeHumanHalfBody;
                 zType = Device::DevTargetZoomTypeHalfBody;
-            } else if (subMode == 2) {
+            } else if (effectiveSub == 2) {
                 s = Device::AiTrackSubModeTypeHumanCloseUp;
                 zType = Device::DevTargetZoomTypeCloseUp;
+            } else {
+                s = Device::AiTrackSubModeTypeHumanFullBody;
+                zType = Device::DevTargetZoomTypeFullBody;
             }
 
             // Tiny 3 native tracking control via Remo protocol:
             // 1. aiSetWorkModeR sets NPU target tracking sub-mode (Full/Half/CloseUp)
             // 2. aiSetAiAutoZoomR & aiSetTargetZoomTypeR activate and configure the auto-zoom framing engine
+            // 3. aiSetTargetSelectR triggers target selection
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
             const int rc_zoom_en = m_dev->aiSetAiAutoZoomR(true);
             const int rc_zoom_type = m_dev->aiSetTargetZoomTypeR(zType);
-            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d, zoomType=%d) -> workMode rc=%d autoZoom rc=%d targetZoom rc=%d",
-                   subMode, static_cast<int>(s), static_cast<int>(zType), rc_mode, rc_zoom_en, rc_zoom_type);
-            return (rc_mode == RM_RET_OK || rc_zoom_type == RM_RET_OK) ? RM_RET_OK : rc_mode;
+            const int rc_sel = m_dev->aiSetTargetSelectR(true);
+            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d, zoomType=%d) -> workMode rc=%d autoZoom rc=%d targetZoom rc=%d targetSelect rc=%d",
+                   effectiveSub, static_cast<int>(s), static_cast<int>(zType), rc_mode, rc_zoom_en, rc_zoom_type, rc_sel);
+            return (rc_mode == RM_RET_OK || rc_zoom_type == RM_RET_OK || rc_sel == RM_RET_OK) ? RM_RET_OK : rc_mode;
         }
     }
     const int rc_legacy = m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
@@ -539,15 +549,40 @@ int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDe
         rc = m_dev->aiUpdGimbalPresetR(&info, true);
     }
 
-    Device::PresetsAction act{};
-    if (aiTrack) {
-        act.ai_track_type = 11; // Tiny 3 human single tracking
-        act.auto_frame = static_cast<int8_t>(framing + 1); // 1=full, 2=half/upper, 3=close-up
-    } else {
-        act.ai_track_type = -1; // off
-        act.auto_frame = 0;
-    }
-    m_dev->aiSetPresetsActionR(act, index);
+    Device::PresetsAction act;
+    act.ai_track_type = aiTrack ? 11 : -1;
+    act.ai_track_mode = -1;
+    act.auto_focus = -1;
+    act.auto_focus_priority = -1;
+    act.manual_focus_val = -1;
+    act.auto_exposure = -1;
+    act.auto_exposure_priority = -1;
+    act.ev_compensation = -128;
+    act.manual_shutter = -1;
+    act.manual_iso = -1;
+    act.wb_type = -1;
+    act.wb_manual_color_temp = -1;
+    act.background[0] = 0;
+    act.background[1] = 0;
+    act.background[2] = 0;
+    act.background[3] = 0;
+    act.contrast = -1;
+    act.saturation = -1;
+    act.sharpness = -1;
+    act.hue = -1;
+    act.auto_frame = aiTrack ? static_cast<int8_t>(framing + 1) : 0;
+    act.ai_mode = -1;
+    act.manual_adjust_mode = -1;
+    act.red_gain = -1;
+    act.blue_gain = -1;
+    act.bax = -1;
+    act.gmy = -1;
+    act.iso_down = 0;
+    act.iso_up = 0;
+    std::memset(act.rvd, 0, sizeof(act.rvd));
+
+    const int actRc = m_dev->aiSetPresetsActionR(act, index);
+    qDebug("[bridge] aiSetPresetsActionR(preset=%d, aiTrack=%d, framing=%d) -> rc=%d", index + 1, aiTrack ? 1 : 0, framing, actRc);
     return rc;
 }
 

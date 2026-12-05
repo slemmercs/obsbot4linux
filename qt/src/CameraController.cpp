@@ -44,7 +44,7 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     connect(m_presetVM, &Obsbot::PresetViewModel::presetRecalled, this,
             [this](int /*index*/, int fov, bool /*aiTrack*/, int /*framing*/) {
         if (fov >= 0 && fov <= 2 && fov != m_ptzVM->fovIndex()) {
-            m_ptzVM->setFovIndex(fov);
+            m_ptzVM->syncFovIndex(fov);
             m_settings.fovIndex = fov;
             persist();
         }
@@ -148,12 +148,34 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
             persist();
         }
     });
+    connect(m_systemVM, &Obsbot::SystemViewModel::defaultsReset, this, [this]() {
+        m_settings = AppSettings{};
+        m_imageVM->resetDefaults();
+        m_ptzVM->syncFovIndex(0);
+        m_trackingVM->setAiTracking(false);
+        m_trackingVM->setFramingIndex(0);
+        m_trackingVM->setLowTraffic(false);
+        m_previewVM->setPreviewResIndex(0);
+        persist();
+    });
 
     // Logging aggregation
-    connect(m_worker, &CameraWorker::logLine, this, &CameraController::logLine);
-    connect(m_systemVM, &Obsbot::SystemViewModel::logMessage, this, &CameraController::logLine);
-    connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, &CameraController::logLine);
-    connect(m_presetVM, &Obsbot::PresetViewModel::logMessage, this, &CameraController::logLine);
+    connect(m_worker, &CameraWorker::logLine, this, [this](const QString &k, const QString &m) {
+        qDebug("[worker-%s] %s", qPrintable(k), qPrintable(m));
+        emit logLine(k, m);
+    });
+    connect(m_systemVM, &Obsbot::SystemViewModel::logMessage, this, [this](const QString &k, const QString &m) {
+        qDebug("[system-%s] %s", qPrintable(k), qPrintable(m));
+        emit logLine(k, m);
+    });
+    connect(m_previewVM, &Obsbot::PreviewViewModel::logLine, this, [this](const QString &k, const QString &m) {
+        qDebug("[preview-%s] %s", qPrintable(k), qPrintable(m));
+        emit logLine(k, m);
+    });
+    connect(m_presetVM, &Obsbot::PresetViewModel::logMessage, this, [this](const QString &k, const QString &m) {
+        qDebug("[preset-%s] %s", qPrintable(k), qPrintable(m));
+        emit logLine(k, m);
+    });
 
     // Command execution feedback for QML action buttons & PTZ controls
     connect(m_worker, &CameraWorker::commandResult, this,

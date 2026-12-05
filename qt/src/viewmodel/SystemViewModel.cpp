@@ -238,8 +238,9 @@ void SystemViewModel::resetToDefaults() {
     emit autoSleepIndexChanged();
     emit micSleepIndexChanged();
     emit gestureLowTrafficChanged();
+    emit defaultsReset();
     if (m_worker) {
-        QMetaObject::invokeMethod(m_worker, "cmdFactoryReset", Qt::QueuedConnection);
+        QMetaObject::invokeMethod(m_worker, "cmdResetToDefaults", Qt::QueuedConnection);
     }
 }
 

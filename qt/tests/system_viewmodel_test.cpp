@@ -119,6 +119,18 @@ int main(int argc, char **argv) {
     CHECK(vm.micSleepDevice() == 1);
     CHECK(vm.streamFps() == 30);
 
+    // 5. Reset to defaults
+    bool defaultsResetEmitted = false;
+    QObject::connect(&vm, &SystemViewModel::defaultsReset, [&defaultsResetEmitted]() {
+        defaultsResetEmitted = true;
+    });
+    vm.resetToDefaults();
+    CHECK(defaultsResetEmitted == true);
+    CHECK(vm.sleepOnExit() == false);
+    CHECK(vm.autoSleepIndex() == 0);
+    CHECK(vm.micSleepIndex() == 0);
+    CHECK(vm.gestureLowTraffic() == false);
+
     if (failures == 0) {
         std::printf("ALL SYSTEM VIEWMODEL TESTS PASSED\n");
         return 0;
