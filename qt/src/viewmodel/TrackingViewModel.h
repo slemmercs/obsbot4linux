@@ -16,6 +16,8 @@ class TrackingViewModel : public QObject {
     Q_PROPERTY(int aiMode READ aiMode WRITE setAiMode NOTIFY aiModeChanged)
     Q_PROPERTY(QString aiModeName READ aiModeName NOTIFY aiModeChanged)
     Q_PROPERTY(bool aiTracking READ aiTracking WRITE setAiTracking NOTIFY aiModeChanged)
+    Q_PROPERTY(bool groupTracking READ groupTracking WRITE setGroupTracking NOTIFY aiModeChanged)
+    Q_PROPERTY(bool speechMode READ speechMode WRITE setSpeechMode NOTIFY aiModeChanged)
     Q_PROPERTY(bool aiPending READ aiPending NOTIFY aiPendingChanged)
     Q_PROPERTY(int framingIndex READ framingIndex WRITE setFramingIndex NOTIFY framingIndexChanged)
     Q_PROPERTY(int trackSpeed READ trackSpeed WRITE setTrackSpeed NOTIFY trackSpeedChanged)
@@ -38,6 +40,8 @@ class TrackingViewModel : public QObject {
 
     // Capabilities
     Q_PROPERTY(bool supportsAiTracking READ supportsAiTracking NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsGroupTracking READ supportsGroupTracking NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsSpeechMode READ supportsSpeechMode NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsFraming READ supportsFraming NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsTrackSpeed READ supportsTrackSpeed NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsFaceFocus READ supportsFaceFocus NOTIFY capabilitiesChanged)
@@ -57,6 +61,12 @@ public:
     bool aiTracking() const { return m_aiMode > 0; }
     void setAiTracking(bool on) { setAiMode(on ? 2 : 0); }
 
+    bool groupTracking() const { return m_aiMode == 1; }
+    void setGroupTracking(bool on) { setAiMode(on ? 1 : 0); }
+
+    bool speechMode() const { return m_aiMode == 7; }
+    void setSpeechMode(bool on) { setAiMode(on ? 7 : 0); }
+
     bool aiPending() const { return m_aiPending; }
 
     int framingIndex() const { return m_framingIndex; }
@@ -73,6 +83,9 @@ public:
 
     bool lowTraffic() const { return m_lowTraffic; }
     void setLowTraffic(bool on);
+
+    bool supportsGroupTracking() const;
+    bool supportsSpeechMode() const;
 
     bool gestureTestActive() const { return m_gestureTestActive; }
     int gestureTestRemaining() const { return m_gestureTestRemaining; }

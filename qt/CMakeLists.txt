@@ -150,7 +150,7 @@ if(BUILD_TESTS)
     target_link_libraries(preset_service_test PRIVATE Qt6::Core)
     add_test(NAME preset_service COMMAND preset_service_test)
 
-    add_executable(system_viewmodel_test tests/system_viewmodel_test.cpp src/viewmodel/SystemViewModel.cpp src/Settings.cpp src/service/EventBus.cpp)
+    add_executable(system_viewmodel_test tests/system_viewmodel_test.cpp src/viewmodel/SystemViewModel.cpp src/service/CapabilityService.cpp src/domain/DeviceProfileRegistry.cpp src/Settings.cpp src/service/EventBus.cpp)
     target_link_libraries(system_viewmodel_test PRIVATE Qt6::Core Qt6::Gui)
     add_test(NAME system_viewmodel COMMAND system_viewmodel_test)
 

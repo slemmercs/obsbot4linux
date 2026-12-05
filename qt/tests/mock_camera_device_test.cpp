@@ -66,7 +66,38 @@ int main(int argc, char **argv) {
     CHECK(autoExp == true);
     CHECK(tiny3Lite.setFaceAe(true) == 0);
 
-    // 3c. Hardware Preset save, get, recall & delete verification
+    // 3c. Anti-flicker, LED and Audio mode verification
+    CHECK(tiny3Lite.setAntiFlicker(AntiFlickerMode::Freq50Hz) == 0);
+    AntiFlickerMode flickMode = AntiFlickerMode::Off;
+    CHECK(tiny3Lite.getAntiFlicker(flickMode) == 0);
+    CHECK(flickMode == AntiFlickerMode::Freq50Hz);
+
+    CHECK(tiny3Lite.setLedEnabled(false) == 0);
+    bool ledOn = true;
+    CHECK(tiny3Lite.getLedEnabled(ledOn) == 0);
+    CHECK(ledOn == false);
+
+    CHECK(tiny3Lite.setLedBrightness(3) == 0);
+    int ledLvl = 0;
+    CHECK(tiny3Lite.getLedBrightness(ledLvl) == 0);
+    CHECK(ledLvl == 3);
+
+    CHECK(tiny3Lite.setAudioMode(AudioMode::DirectionalFront) == 0);
+    AudioMode aMode = AudioMode::Omnidirectional;
+    CHECK(tiny3Lite.getAudioMode(aMode) == 0);
+    CHECK(aMode == AudioMode::DirectionalFront);
+
+    // 3d. Group Tracking & Speech mode verification
+    CHECK(tiny3Lite.setAiMode(AiTrackingMode::Group) == 0);
+    int checkAiMode = 0, checkAiSub = 0;
+    CHECK(tiny3Lite.getAiMode(checkAiMode, checkAiSub) == 0);
+    CHECK(checkAiMode == static_cast<int>(AiTrackingMode::Group));
+
+    CHECK(tiny3Lite.setAiMode(AiTrackingMode::Speech) == 0);
+    CHECK(tiny3Lite.getAiMode(checkAiMode, checkAiSub) == 0);
+    CHECK(checkAiMode == static_cast<int>(AiTrackingMode::Speech));
+
+    // 3e. Hardware Preset save, get, recall & delete verification
     CHECK(tiny3Lite.saveHardwarePreset(1, 12.0, -15.0, 1.5, QStringLiteral("Preset 2"), true, 2) == 0);
     std::array<CameraPreset, 3> readPresets{};
     CHECK(tiny3Lite.getHardwarePresets(readPresets) == 0);

@@ -25,11 +25,13 @@ class ImageTuningViewModel : public QObject {
     Q_PROPERTY(int exposureMin READ exposureMin CONSTANT)
     Q_PROPERTY(int exposureMax READ exposureMax CONSTANT)
     Q_PROPERTY(bool faceAe READ faceAe WRITE setFaceAe NOTIFY faceAeChanged)
+    Q_PROPERTY(int antiFlicker READ antiFlicker WRITE setAntiFlicker NOTIFY antiFlickerChanged)
     Q_PROPERTY(bool supportsImageTuning READ supportsImageTuning NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsWhiteBalance READ supportsWhiteBalance NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsExposure READ supportsExposure NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsFaceAe READ supportsFaceAe NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool supportsHdr READ supportsHdr NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsAntiFlicker READ supportsAntiFlicker NOTIFY capabilitiesChanged)
 
 public:
     explicit ImageTuningViewModel(CameraWorker *worker,
@@ -71,11 +73,15 @@ public:
     bool faceAe() const { return m_faceAe; }
     void setFaceAe(bool on);
 
+    int antiFlicker() const { return m_antiFlicker; }
+    void setAntiFlicker(int mode);
+
     bool supportsImageTuning() const;
     bool supportsWhiteBalance() const;
     bool supportsExposure() const;
     bool supportsFaceAe() const;
     bool supportsHdr() const;
+    bool supportsAntiFlicker() const;
 
 public slots:
     void setImageParam(const QString &param, int value);
@@ -89,6 +95,7 @@ signals:
     void exposureChanged();
     void faceAeChanged();
     void hdrChanged();
+    void antiFlickerChanged();
     void capabilitiesChanged();
 
 private slots:
@@ -110,6 +117,7 @@ private:
     bool m_autoExposure = true;
     int m_exposureValue = 33;
     bool m_faceAe = true;
+    int m_antiFlicker = 3;
 };
 
 } // namespace Obsbot

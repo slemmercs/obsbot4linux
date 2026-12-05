@@ -29,7 +29,7 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_trackingVM = new Obsbot::TrackingViewModel(m_worker, m_reconciler, m_caps, this);
     m_imageVM = new Obsbot::ImageTuningViewModel(m_worker, m_reconciler, m_caps, this);
     m_presetVM = new Obsbot::PresetViewModel(m_worker, m_reconciler, m_presetService, this);
-    m_systemVM = new Obsbot::SystemViewModel(m_worker, m_reconciler, this);
+    m_systemVM = new Obsbot::SystemViewModel(m_worker, m_reconciler, m_caps, this);
     m_previewVM = new Obsbot::PreviewViewModel(nullptr, this);
 
     qRegisterMetaType<std::array<Obsbot::CameraPreset, 3>>("std::array<Obsbot::CameraPreset, 3>");

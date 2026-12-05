@@ -70,6 +70,16 @@ public:
     virtual int setFaceAe(bool enabled) = 0;
     virtual int setHdr(bool on) = 0;
     virtual int getHdr(bool &on) = 0;
+    virtual int setAntiFlicker(AntiFlickerMode mode) = 0;
+    virtual int getAntiFlicker(AntiFlickerMode &mode) = 0;
+
+    // Indicators & Audio
+    virtual int setLedEnabled(bool enabled) = 0;
+    virtual int getLedEnabled(bool &enabled) = 0;
+    virtual int setLedBrightness(int level) = 0;
+    virtual int getLedBrightness(int &level) = 0;
+    virtual int setAudioMode(AudioMode mode) = 0;
+    virtual int getAudioMode(AudioMode &mode) = 0;
 
     // Presets
     virtual int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0,

@@ -46,6 +46,10 @@ bool ImageTuningViewModel::supportsHdr() const {
     return m_caps ? m_caps->isSupported(ControlKey::HdrMode) : false;
 }
 
+bool ImageTuningViewModel::supportsAntiFlicker() const {
+    return m_caps ? m_caps->isSupported(ControlKey::AntiFlicker) : true;
+}
+
 void ImageTuningViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry) {
     if (m_hdrOn != telemetry.hdrActive) {
         m_hdrOn = telemetry.hdrActive;
@@ -67,6 +71,10 @@ void ImageTuningViewModel::onTelemetryReceived(const DeviceTelemetry &telemetry)
     if (telemetry.faceAe != m_faceAe && telemetry.faceAe) {
         m_faceAe = telemetry.faceAe;
         emit faceAeChanged();
+    }
+    if (telemetry.antiFlicker >= 0 && m_antiFlicker != telemetry.antiFlicker) {
+        m_antiFlicker = telemetry.antiFlicker;
+        emit antiFlickerChanged();
     }
     bool imgChanged = false;
     if (telemetry.brightness >= 0 && m_brightness != telemetry.brightness) {
@@ -187,6 +195,16 @@ void ImageTuningViewModel::setFaceAe(bool on) {
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "cmdSetFaceAe", Qt::QueuedConnection,
                                   Q_ARG(bool, on));
+    }
+}
+
+void ImageTuningViewModel::setAntiFlicker(int mode) {
+    m_antiFlicker = mode;
+    emit antiFlickerChanged();
+
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetAntiFlicker", Qt::QueuedConnection,
+                                  Q_ARG(int, mode));
     }
 }
 

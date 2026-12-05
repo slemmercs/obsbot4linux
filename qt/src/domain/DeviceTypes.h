@@ -19,8 +19,23 @@ enum class RunStatus {
 
 enum class AiTrackingMode {
     None = 0,
+    Group = 1,
     Human = 2,
+    Speech = 7,
     PortraitTrack = 14
+};
+
+enum class AntiFlickerMode {
+    Off = 0,
+    Freq50Hz = 1,
+    Freq60Hz = 2,
+    Auto = 3
+};
+
+enum class AudioMode {
+    Omnidirectional = 0,
+    Stereo = 1,
+    DirectionalFront = 2
 };
 
 enum class TrackingFramingTarget {
@@ -82,6 +97,12 @@ struct DeviceTelemetry {
     int sharpness = -1;
     int wbMode = -1; // 0=Auto, 1=Manual
     int wbTemp = -1;
+    int antiFlicker = -1; // 0=Off, 1=50Hz, 2=60Hz, 3=Auto
+
+    // Indicators & Audio
+    bool ledEnabled = true;
+    int ledBrightness = -1; // 0=Off, 1..4=Levels
+    int audioMode = -1;     // 0=Omni, 1=Stereo, 2=Front
 
     std::chrono::steady_clock::time_point timestamp{};
 };

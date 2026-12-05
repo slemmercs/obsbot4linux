@@ -62,6 +62,15 @@ public:
     int setFaceAe(bool enabled) override;
     int setHdr(bool on) override;
     int getHdr(bool &on) override;
+    int setAntiFlicker(AntiFlickerMode mode) override;
+    int getAntiFlicker(AntiFlickerMode &mode) override;
+
+    int setLedEnabled(bool enabled) override;
+    int getLedEnabled(bool &enabled) override;
+    int setLedBrightness(int level) override;
+    int getLedBrightness(int &level) override;
+    int setAudioMode(AudioMode mode) override;
+    int getAudioMode(AudioMode &mode) override;
 
     int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0,
                            const QString &name = QString(), bool aiTrack = false, int framing = 0) override;

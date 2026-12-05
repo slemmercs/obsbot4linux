@@ -675,6 +675,47 @@ void CameraWorker::cmdSetFaceAe(bool enabled) {
     }
 }
 
+void CameraWorker::cmdSetAntiFlicker(int freq) {
+    const QString a = QStringLiteral("antiflicker");
+    const QString detail = QStringLiteral("antiflicker %1").arg(freq);
+    if (dispatchDeviceCommand(a, detail, [this, freq] {
+            return m_cameraDevice->setAntiFlicker(static_cast<Obsbot::AntiFlickerMode>(freq));
+        })) {
+        m_latestTelemetry.antiFlicker = freq;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
+}
+
+void CameraWorker::cmdSetLed(bool enabled, int brightness) {
+    const QString a = QStringLiteral("led");
+    const QString detail = QStringLiteral("led %1 brightness %2").arg(enabled ? "on" : "off").arg(brightness);
+    if (dispatchDeviceCommand(a, detail, [this, enabled, brightness] {
+            int rc = m_cameraDevice->setLedEnabled(enabled);
+            if (rc == 0 && enabled && brightness > 0) {
+                m_cameraDevice->setLedBrightness(brightness);
+            }
+            return rc;
+        })) {
+        m_latestTelemetry.ledEnabled = enabled;
+        m_latestTelemetry.ledBrightness = brightness;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
+}
+
+void CameraWorker::cmdSetAudioMode(int mode) {
+    const QString a = QStringLiteral("audio mode");
+    const QString detail = QStringLiteral("audio mode %1").arg(mode);
+    if (dispatchDeviceCommand(a, detail, [this, mode] {
+            return m_cameraDevice->setAudioMode(static_cast<Obsbot::AudioMode>(mode));
+        })) {
+        m_latestTelemetry.audioMode = mode;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
+}
+
 void CameraWorker::cmdSetTrackSpeed(int speedType) {
     const QString a = QStringLiteral("track speed");
     const QString detail = QStringLiteral("track speed %1").arg(speedType);

@@ -72,14 +72,25 @@ TrackingViewModel::TrackingViewModel(CameraWorker *worker,
 QString TrackingViewModel::aiModeName() const {
     switch (m_aiMode) {
     case 0:  return QStringLiteral("Off");
+    case 1:  return QStringLiteral("Group framing");
     case 2:  return QStringLiteral("Human tracking");
     case 6:  return QStringLiteral("Switching…");
+    case 7:  return QStringLiteral("Presentation / Speech");
+    case 14: return QStringLiteral("Portrait tracking");
     default: return QStringLiteral("Mode %1").arg(m_aiMode);
     }
 }
 
 bool TrackingViewModel::supportsAiTracking() const {
     return m_caps ? m_caps->isSupported(ControlKey::AiTrackingMode) : true;
+}
+
+bool TrackingViewModel::supportsGroupTracking() const {
+    return m_caps ? m_caps->isSupported(ControlKey::GroupTracking) : false;
+}
+
+bool TrackingViewModel::supportsSpeechMode() const {
+    return m_caps ? m_caps->isSupported(ControlKey::SpeechTracking) : false;
 }
 
 bool TrackingViewModel::supportsFraming() const {

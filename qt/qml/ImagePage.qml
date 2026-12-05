@@ -270,6 +270,32 @@ RowLayout {
                 }
             }
         }
+
+        // Anti-Flicker frequency filter
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: flickCol.implicitHeight + 28
+            ColumnLayout {
+                id: flickCol
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: Theme.s3
+
+                SectionLabel { text: "Anti-flicker" }
+
+                RowLayout {
+                    spacing: 10
+                    Text { text: "Frequency"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
+                    Segmented {
+                        Layout.fillWidth: true
+                        enabled: cam.connectionVM.connected && root.vm.supportsAntiFlicker
+                        options: ["Off", "50 Hz", "60 Hz", "Auto"]
+                        currentIndex: root.vm.antiFlicker
+                        onActivated: (i) => root.vm.setAntiFlicker(i)
+                    }
+                }
+            }
+        }
     }
 
     // reference preview — fixed size, roomy enough to judge image tweaks by

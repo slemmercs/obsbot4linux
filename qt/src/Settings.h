@@ -62,6 +62,7 @@ struct AppSettings {
     int  wbTemp = 5000;       // 2800–7500 K
     int  exposure = 0;        // -1.0..+1.0 EV encoded as tenths (-10..+10)
     bool hdr = false;
+    int  antiFlicker = 3;     // 0=Off, 1=50Hz, 2=60Hz, 3=Auto
 
     int  trackFraming = 1;    // 0=Close,1=Upper,2=Full
     int  trackSpeed  = 1;     // 0=Slow,1=Std,2=Fast
@@ -78,6 +79,11 @@ struct AppSettings {
     // Tiny 3 for both calls, so hardware verdict decides (issues #9/#10).
     int autoSleepIdx = 0;   // 0=Device,1=Never,2=2min,3=5min,4=10min,5=20min
     int micSleepIdx = 0;    // 0=Device,1=Muted in sleep,2=On in sleep
+
+    // Indicators & Audio
+    bool ledEnabled = true;
+    int  ledBrightness = 2; // 0=Off, 1..4=Levels
+    int  audioMode = 0;     // 0=Omni, 1=Stereo, 2=Front
 };
 
 class Settings {

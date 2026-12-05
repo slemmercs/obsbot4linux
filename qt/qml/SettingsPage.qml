@@ -210,6 +210,80 @@ Item {
             }
         }
 
+        // Microphone pickup beamforming mode
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: audioCol.implicitHeight + 24
+            visible: cam.systemVM.supportsAudioModes
+            ColumnLayout {
+                id: audioCol
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
+                Text { text: "Microphone pickup pattern"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
+                Text {
+                    text: "Configure microphone directional focus: Omnidirectional captures room ambience, Stereo preserves soundstage, and Voice Focus isolates front speech."
+                    color: Theme.dimmer; font.family: Theme.sans; font.pixelSize: 12
+                    wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                Segmented {
+                    Layout.alignment: Qt.AlignLeft
+                    options: ["Omnidirectional", "Stereo", "Voice Focus"]
+                    currentIndex: cam.systemVM.audioMode
+                    onActivated: (i) => cam.systemVM.setAudioMode(i)
+                }
+            }
+        }
+
+        SectionLabel { text: "Status Indicator (LED)" }
+
+        // Physical status LED and stealth mode
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: ledCol.implicitHeight + 24
+            visible: cam.systemVM.supportsLedControl
+            ColumnLayout {
+                id: ledCol
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 12
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text { text: "Front status LED"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
+                        Text {
+                            text: "Toggle status ring off for stealth recording, or select indicator brightness."
+                            color: Theme.dimmer; font.family: Theme.sans; font.pixelSize: 12
+                            wrapMode: Text.WordWrap; Layout.fillWidth: true
+                        }
+                    }
+                    ToggleChip {
+                        text: cam.systemVM.ledEnabled ? "On" : "Stealth"
+                        tone: Theme.live
+                        checked: cam.systemVM.ledEnabled
+                        onToggled: (c) => cam.systemVM.setLedEnabled(c)
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    visible: cam.systemVM.supportsLedBrightness && cam.systemVM.ledEnabled
+                    Text { text: "Brightness"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 96 }
+                    Segmented {
+                        Layout.fillWidth: true
+                        options: ["1 (Low)", "2 (Med)", "3 (High)", "4 (Max)"]
+                        currentIndex: Math.max(0, cam.systemVM.ledBrightness - 1)
+                        onActivated: (i) => cam.systemVM.setLedBrightness(i + 1)
+                    }
+                }
+            }
+        }
+
         SectionLabel { text: "Device maintenance" }
 
         // Factory and application settings reset

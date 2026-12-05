@@ -245,6 +245,17 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
             qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetEnabledR(false), workMode rc=%d", rc_mode);
             return rc_mode;
+        } else if (mode == AiTrackingMode::Group) {
+            m_dev->aiSetEnabledR(true);
+            m_dev->aiSetAiAutoZoomR(true);
+            const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeGroup, Device::AiTrackSubModeTypeHumanNormal);
+            qDebug("[bridge] Tiny3 setAiMode(Group) -> workMode rc=%d", rc_mode);
+            return rc_mode;
+        } else if (mode == AiTrackingMode::Speech) {
+            m_dev->aiSetEnabledR(true);
+            const int rc = m_dev->cameraSetAiModeU(Device::AiWorkModeSpeech, 0);
+            qDebug("[bridge] Tiny3 setAiMode(Speech) -> cameraSetAiModeU rc=%d", rc);
+            return rc;
         } else {
             m_dev->aiSetEnabledR(true);
             Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanNormal;
@@ -435,6 +446,73 @@ int ObsbotSdkBridge::getHdr(bool &on) {
         on = (wdr != 0);
     }
     return rc;
+}
+
+int ObsbotSdkBridge::setAntiFlicker(AntiFlickerMode mode) {
+    if (!m_dev) return -1;
+    int32_t freq = static_cast<int32_t>(mode);
+    return m_dev->cameraSetAntiFlickR(freq);
+}
+
+int ObsbotSdkBridge::getAntiFlicker(AntiFlickerMode &mode) {
+    if (!m_dev) return -1;
+    int32_t freq = 3;
+    const int rc = m_dev->cameraGetAntiFlickR(freq);
+    if (rc == RM_RET_OK) {
+        mode = static_cast<AntiFlickerMode>(freq);
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setLedEnabled(bool enabled) {
+    if (!m_dev) return -1;
+    const ObsbotProductType pType = m_dev->productType();
+    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+        int rc = m_dev->sysMgSetLedEnabledR(enabled);
+        if (rc != RM_RET_OK) {
+            rc = m_dev->sysMgSetLedBrightnessR(enabled ? 2 : 0);
+        }
+        return rc;
+    }
+    return m_dev->cameraSetLedCtrlU(enabled);
+}
+
+int ObsbotSdkBridge::getLedEnabled(bool &enabled) {
+    if (!m_dev) return -1;
+    bool en = true;
+    const int rc = m_dev->sysMgGetLedEnabledR(en);
+    if (rc == RM_RET_OK) {
+        enabled = en;
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setLedBrightness(int level) {
+    if (!m_dev) return -1;
+    const uint8_t lvl = static_cast<uint8_t>(std::clamp(level, 0, 4));
+    return m_dev->sysMgSetLedBrightnessR(lvl);
+}
+
+int ObsbotSdkBridge::getLedBrightness(int &level) {
+    if (!m_dev) return -1;
+    uint8_t lvl = 2;
+    const int rc = m_dev->sysMgGetLedBrightnessR(lvl);
+    if (rc == RM_RET_OK) {
+        level = lvl;
+    }
+    return rc;
+}
+
+int ObsbotSdkBridge::setAudioMode(AudioMode mode) {
+    if (!m_dev) return -1;
+    Device::AudioMode sdkMode{};
+    sdkMode.mode = static_cast<uint8_t>(mode);
+    return m_dev->cameraSetAudioModeU(sdkMode);
+}
+
+int ObsbotSdkBridge::getAudioMode(AudioMode &mode) {
+    Q_UNUSED(mode);
+    return 0;
 }
 
 int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio,

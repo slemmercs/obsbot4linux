@@ -30,6 +30,10 @@ int main(int argc, char **argv) {
     CHECK(def.previewAutoStart == true);
     CHECK(def.wbMode == 0);
     CHECK(def.wbTemp == 5000);
+    CHECK(def.antiFlicker == 3);
+    CHECK(def.ledEnabled == true);
+    CHECK(def.ledBrightness == 2);
+    CHECK(def.audioMode == 0);
     CHECK(def.presets[0].set == false);
 
     // Mutate + persist (mirrors what the controller does on user actions).
@@ -43,9 +47,13 @@ int main(int argc, char **argv) {
     s.previewAutoStart = false;
     s.wbMode = 1;
     s.wbTemp = 4200;
+    s.antiFlicker = 1;
     s.trackFraming = 2;
     s.autoSleepIdx = 3;
     s.micSleepIdx = 2;
+    s.ledEnabled = false;
+    s.ledBrightness = 4;
+    s.audioMode = 2;
     s.presets[1].set = true;
     s.presets[1].name = "Speaker";
     s.presets[1].pan = -33.5;
@@ -72,8 +80,12 @@ int main(int argc, char **argv) {
     CHECK(r.wbMode == 1);
     CHECK(r.wbTemp == 4200);
     CHECK(r.trackFraming == 2);
+    CHECK(r.antiFlicker == 1);
     CHECK(r.autoSleepIdx == 3);
     CHECK(r.micSleepIdx == 2);
+    CHECK(r.ledEnabled == false);
+    CHECK(r.ledBrightness == 4);
+    CHECK(r.audioMode == 2);
     CHECK(r.presets[1].set == true);
     CHECK(r.presets[1].name == QString("Speaker"));
     CHECK(r.presets[1].pan == -33.5);

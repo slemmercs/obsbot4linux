@@ -39,7 +39,13 @@ enum class ControlKey {
     HdrMode,
     AutoSleepTimer,
     MicDuringSleep,
-    PresetRecall
+    PresetRecall,
+    AntiFlicker,
+    LedControl,
+    LedBrightness,
+    AudioMode,
+    GroupTracking,
+    SpeechTracking
 };
 
 struct NumericRange {
@@ -71,6 +77,8 @@ struct DeviceProfile {
     bool supportsFaceAutofocus = false;
     bool supportsGestureControl = false;
     bool supportsVoiceControl = false;
+    bool supportsGroupTracking = false;
+    bool supportsSpeechMode = false;
 
     // Image & Exposure capabilities
     bool supportsImageTuning = true;
@@ -80,11 +88,15 @@ struct DeviceProfile {
     bool supportsFaceAe = false;
     bool supportsExposureCompensation = false;
     bool supportsHdr = false;
+    bool supportsAntiFlicker = true;
 
-    // Power & Audio
+    // Power, LED & Audio
     bool supportsSleepState = true;
     bool supportsAutoSleep = true;
     bool supportsMicDuringSleep = true;
+    bool supportsLedControl = true;
+    bool supportsLedBrightness = false;
+    bool supportsAudioBeamforming = false;
 
     // Physical travel and optical ranges
     NumericRange panRangeDeg{-130.0, 130.0, 1.0, 0.0};

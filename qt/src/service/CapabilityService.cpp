@@ -37,6 +37,12 @@ static QString controlKeyToString(ControlKey key) {
     case ControlKey::AutoSleepTimer: return QStringLiteral("AutoSleepTimer");
     case ControlKey::MicDuringSleep: return QStringLiteral("MicDuringSleep");
     case ControlKey::PresetRecall: return QStringLiteral("PresetRecall");
+    case ControlKey::AntiFlicker: return QStringLiteral("AntiFlicker");
+    case ControlKey::LedControl: return QStringLiteral("LedControl");
+    case ControlKey::LedBrightness: return QStringLiteral("LedBrightness");
+    case ControlKey::AudioMode: return QStringLiteral("AudioMode");
+    case ControlKey::GroupTracking: return QStringLiteral("GroupTracking");
+    case ControlKey::SpeechTracking: return QStringLiteral("SpeechTracking");
     }
     return QStringLiteral("Unknown");
 }
@@ -68,6 +74,12 @@ static ControlKey stringToControlKey(const QString &str) {
     if (str == QLatin1String("AutoSleepTimer")) return ControlKey::AutoSleepTimer;
     if (str == QLatin1String("MicDuringSleep")) return ControlKey::MicDuringSleep;
     if (str == QLatin1String("PresetRecall")) return ControlKey::PresetRecall;
+    if (str == QLatin1String("AntiFlicker")) return ControlKey::AntiFlicker;
+    if (str == QLatin1String("LedControl")) return ControlKey::LedControl;
+    if (str == QLatin1String("LedBrightness")) return ControlKey::LedBrightness;
+    if (str == QLatin1String("AudioMode")) return ControlKey::AudioMode;
+    if (str == QLatin1String("GroupTracking")) return ControlKey::GroupTracking;
+    if (str == QLatin1String("SpeechTracking")) return ControlKey::SpeechTracking;
     return ControlKey::RunStatus;
 }
 
@@ -158,6 +170,18 @@ bool CapabilityService::isSupported(ControlKey key) const {
         return m_profile.supportsMicDuringSleep;
     case ControlKey::PresetRecall:
         return m_profile.supportsGimbal;
+    case ControlKey::AntiFlicker:
+        return m_profile.supportsAntiFlicker;
+    case ControlKey::LedControl:
+        return m_profile.supportsLedControl;
+    case ControlKey::LedBrightness:
+        return m_profile.supportsLedBrightness;
+    case ControlKey::AudioMode:
+        return m_profile.supportsAudioBeamforming;
+    case ControlKey::GroupTracking:
+        return m_profile.supportsGroupTracking;
+    case ControlKey::SpeechTracking:
+        return m_profile.supportsSpeechMode;
     }
     return true;
 }

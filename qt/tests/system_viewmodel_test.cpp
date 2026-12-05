@@ -29,6 +29,9 @@ int main(int argc, char **argv) {
     CHECK(vm.autoSleepIndex() == 0);
     CHECK(vm.micSleepIndex() == 0);
     CHECK(vm.gestureLowTraffic() == false);
+    CHECK(vm.ledEnabled() == true);
+    CHECK(vm.ledBrightness() == 2);
+    CHECK(vm.audioMode() == 0);
     CHECK(vm.autoSleepDevice() == -1);
     CHECK(vm.micSleepDevice() == -1);
     CHECK(vm.streamFps() == 0);
@@ -67,12 +70,30 @@ int main(int argc, char **argv) {
     CHECK(vm.gestureLowTraffic() == true);
     CHECK(gestureTrafficChanged);
 
+    bool ledChanged = false;
+    QObject::connect(&vm, &SystemViewModel::ledChanged, [&]() { ledChanged = true; });
+    vm.setLedEnabled(false);
+    CHECK(vm.ledEnabled() == false);
+    CHECK(ledChanged);
+
+    vm.setLedBrightness(4);
+    CHECK(vm.ledBrightness() == 4);
+
+    bool audioModeChanged = false;
+    QObject::connect(&vm, &SystemViewModel::audioModeChanged, [&]() { audioModeChanged = true; });
+    vm.setAudioMode(2);
+    CHECK(vm.audioMode() == 2);
+    CHECK(audioModeChanged);
+
     // 3. Reload from disk to verify persistence
     SystemViewModel vm2(nullptr);
     CHECK(vm2.sleepOnExit() == true);
     CHECK(vm2.autoSleepIndex() == 3);
     CHECK(vm2.micSleepIndex() == 2);
     CHECK(vm2.gestureLowTraffic() == true);
+    CHECK(vm2.ledEnabled() == false);
+    CHECK(vm2.ledBrightness() == 4);
+    CHECK(vm2.audioMode() == 2);
 
     // 4. Telemetry updates
     DeviceTelemetry telem;

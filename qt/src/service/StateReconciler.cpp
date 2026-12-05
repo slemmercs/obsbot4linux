@@ -48,6 +48,9 @@ StateReconciler::StateReconciler(QObject *parent)
                 else if (event.action.contains(QStringLiteral("preset"), Qt::CaseInsensitive) && it.key() == ControlKey::PresetRecall) matches = true;
                 else if (event.action.contains(QStringLiteral("zoom"), Qt::CaseInsensitive) && it.key() == ControlKey::Zoom) matches = true;
                 else if (event.action.contains(QStringLiteral("hdr"), Qt::CaseInsensitive) && it.key() == ControlKey::HdrMode) matches = true;
+                else if (event.action.contains(QStringLiteral("antiflick"), Qt::CaseInsensitive) && it.key() == ControlKey::AntiFlicker) matches = true;
+                else if (event.action.contains(QStringLiteral("led"), Qt::CaseInsensitive) && (it.key() == ControlKey::LedControl || it.key() == ControlKey::LedBrightness)) matches = true;
+                else if (event.action.contains(QStringLiteral("audio"), Qt::CaseInsensitive) && it.key() == ControlKey::AudioMode) matches = true;
 
                 if (matches) {
                     onCommandCompleted(it.value().seq, event.success, fail, event.message);

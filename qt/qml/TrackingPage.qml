@@ -68,12 +68,33 @@ RowLayout {
                     spacing: 8
                     ToggleChip {
                         Layout.fillWidth: true
-                        text: "AI Track"; tone: Theme.busy
+                        text: "Human Track"; tone: Theme.busy
                         enabled: cam.connectionVM.connected && cam.trackingVM.supportsAiTracking
-                        busy: cam.trackingVM.aiPending
-                        checked: cam.trackingVM.aiTracking
-                        onToggled: (c) => cam.trackingVM.aiTracking = c
+                        busy: cam.trackingVM.aiPending && cam.trackingVM.aiMode === 2
+                        checked: cam.trackingVM.aiMode === 2
+                        onToggled: (c) => cam.trackingVM.setAiMode(c ? 2 : 0)
                     }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Group Frame"; tone: Theme.busy
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsGroupTracking
+                        busy: cam.trackingVM.aiPending && cam.trackingVM.groupTracking
+                        checked: cam.trackingVM.groupTracking
+                        onToggled: (c) => cam.trackingVM.groupTracking = c
+                    }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Presentation"; tone: Theme.busy
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsSpeechMode
+                        busy: cam.trackingVM.aiPending && cam.trackingVM.speechMode
+                        checked: cam.trackingVM.speechMode
+                        onToggled: (c) => cam.trackingVM.speechMode = c
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
                     ToggleChip {
                         Layout.fillWidth: true
                         text: "Gesture control"; tone: Theme.live
@@ -81,14 +102,24 @@ RowLayout {
                         checked: cam.trackingVM.gestureControl
                         onToggled: (c) => cam.trackingVM.gestureControl = c
                     }
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Face autofocus"; tone: Theme.live
+                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsFaceFocus
+                        checked: cam.trackingVM.faceFocus
+                        onToggled: (c) => cam.trackingVM.faceFocus = c
+                    }
                 }
                 // Framing target for human tracking
                 RowLayout {
+                    id: framingRow
                     Layout.fillWidth: true; spacing: 8
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsFraming && (cam.trackingVM.aiMode === 2 || !cam.trackingVM.aiTracking)
+                    opacity: enabled ? 1 : 0.4
                     SectionLabel { text: "Framing target"; Layout.preferredWidth: 110 }
                     Segmented {
                         Layout.fillWidth: true
-                        enabled: cam.connectionVM.connected && cam.trackingVM.supportsFraming
+                        enabled: framingRow.enabled
                         options: ["Full body", "Upper body", "Close-up / Head"]
                         currentIndex: cam.trackingVM.framingIndex
                         onActivated: (i) => cam.trackingVM.framingIndex = i
@@ -106,14 +137,6 @@ RowLayout {
                         currentIndex: cam.trackingVM.trackSpeed
                         onActivated: (i) => cam.trackingVM.trackSpeed = i
                     }
-                }
-
-                ToggleChip {
-                    Layout.fillWidth: true
-                    text: "Face autofocus"; tone: Theme.live
-                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsFaceFocus
-                    checked: cam.trackingVM.faceFocus
-                    onToggled: (c) => cam.trackingVM.faceFocus = c
                 }
 
                 KeyValue { key: "tracking mode"; value: cam.connectionVM.connected ? cam.trackingVM.aiModeName : "—"; unknown: !cam.connectionVM.connected }

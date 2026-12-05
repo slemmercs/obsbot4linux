@@ -1,5 +1,6 @@
 #include "SystemViewModel.h"
 #include "../CameraWorker.h"
+#include "../service/CapabilityService.h"
 #include "../service/EventBus.h"
 
 #include <QClipboard>
@@ -16,14 +17,19 @@ const struct { int secs; const char *label; } kAutoSleep[] = {
 constexpr int kPowerSettleDelayMs = 1200;
 } // namespace
 
-SystemViewModel::SystemViewModel(CameraWorker *worker, StateReconciler *reconciler, QObject *parent)
+SystemViewModel::SystemViewModel(CameraWorker *worker, StateReconciler *reconciler, CapabilityService *caps, QObject *parent)
     : QObject(parent),
       m_worker(worker),
       m_reconciler(reconciler),
+      m_caps(caps),
       m_settings(Settings::load()) {
     auto &bus = EventBus::instance();
     connect(&bus, &EventBus::connectionStateChanged, this, &SystemViewModel::onConnectionStateChanged);
     connect(&bus, &EventBus::telemetryReceived, this, &SystemViewModel::onTelemetryReceived);
+    if (m_caps) {
+        connect(m_caps, &CapabilityService::capabilityChanged, this, &SystemViewModel::capabilitiesChanged);
+        connect(m_caps, &CapabilityService::profileChanged, this, &SystemViewModel::capabilitiesChanged);
+    }
 }
 
 void SystemViewModel::loadSettings(const AppSettings &s) {
@@ -32,6 +38,8 @@ void SystemViewModel::loadSettings(const AppSettings &s) {
     emit autoSleepIndexChanged();
     emit micSleepIndexChanged();
     emit gestureLowTrafficChanged();
+    emit ledChanged();
+    emit audioModeChanged();
 }
 
 void SystemViewModel::persist() {
@@ -40,9 +48,62 @@ void SystemViewModel::persist() {
     s.autoSleepIdx = m_settings.autoSleepIdx;
     s.micSleepIdx = m_settings.micSleepIdx;
     s.gestureLowTraffic = m_settings.gestureLowTraffic;
+    s.ledEnabled = m_settings.ledEnabled;
+    s.ledBrightness = m_settings.ledBrightness;
+    s.audioMode = m_settings.audioMode;
     Settings::save(s);
     m_settings = s;
     emit settingsSaved();
+}
+
+bool SystemViewModel::supportsLedControl() const {
+    return m_caps ? m_caps->isSupported(ControlKey::LedControl) : true;
+}
+
+bool SystemViewModel::supportsLedBrightness() const {
+    return m_caps ? m_caps->isSupported(ControlKey::LedBrightness) : false;
+}
+
+bool SystemViewModel::supportsAudioModes() const {
+    return m_caps ? m_caps->isSupported(ControlKey::AudioMode) : false;
+}
+
+void SystemViewModel::setLedEnabled(bool on) {
+    if (m_settings.ledEnabled != on) {
+        m_settings.ledEnabled = on;
+        persist();
+        emit ledChanged();
+        if (m_connState == ConnectionState::Connected && m_worker) {
+            QMetaObject::invokeMethod(m_worker, "cmdSetLed", Qt::QueuedConnection,
+                                      Q_ARG(bool, on),
+                                      Q_ARG(int, m_settings.ledBrightness));
+        }
+    }
+}
+
+void SystemViewModel::setLedBrightness(int level) {
+    if (m_settings.ledBrightness != level && level >= 0 && level <= 4) {
+        m_settings.ledBrightness = level;
+        persist();
+        emit ledChanged();
+        if (m_connState == ConnectionState::Connected && m_worker && m_settings.ledEnabled) {
+            QMetaObject::invokeMethod(m_worker, "cmdSetLed", Qt::QueuedConnection,
+                                      Q_ARG(bool, m_settings.ledEnabled),
+                                      Q_ARG(int, level));
+        }
+    }
+}
+
+void SystemViewModel::setAudioMode(int mode) {
+    if (m_settings.audioMode != mode && mode >= 0 && mode <= 2) {
+        m_settings.audioMode = mode;
+        persist();
+        emit audioModeChanged();
+        if (m_connState == ConnectionState::Connected && m_worker) {
+            QMetaObject::invokeMethod(m_worker, "cmdSetAudioMode", Qt::QueuedConnection,
+                                      Q_ARG(int, mode));
+        }
+    }
 }
 
 void SystemViewModel::setSleepOnExit(bool on) {
@@ -111,7 +172,6 @@ void SystemViewModel::copyToClipboard(const QString &text) {
 }
 
 void SystemViewModel::applyPowerSettings(const QString &why) {
-    if (m_settings.autoSleepIdx <= 0 && m_settings.micSleepIdx <= 0) return;
     if (m_connState != ConnectionState::Connected || m_runStatus == RunStatus::Asleep || !m_worker) return;
 
     const int as = m_settings.autoSleepIdx;
@@ -124,7 +184,16 @@ void SystemViewModel::applyPowerSettings(const QString &why) {
         QMetaObject::invokeMethod(m_worker, "cmdSetMicSleep", Qt::QueuedConnection,
                                   Q_ARG(bool, m_settings.micSleepIdx == 2));
     }
-    emit logMessage(QStringLiteral("sys"), QStringLiteral("power settings applied (%1)").arg(why));
+    if (supportsLedControl()) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetLed", Qt::QueuedConnection,
+                                  Q_ARG(bool, m_settings.ledEnabled),
+                                  Q_ARG(int, m_settings.ledBrightness));
+    }
+    if (supportsAudioModes()) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetAudioMode", Qt::QueuedConnection,
+                                  Q_ARG(int, m_settings.audioMode));
+    }
+    emit logMessage(QStringLiteral("sys"), QStringLiteral("device settings applied (%1)").arg(why));
 }
 
 void SystemViewModel::onConnectionStateChanged(ConnectionState state, const DeviceIdentity &identity) {

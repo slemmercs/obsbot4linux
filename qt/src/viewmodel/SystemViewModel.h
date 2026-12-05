@@ -10,6 +10,7 @@ class CameraWorker;
 namespace Obsbot {
 
 class StateReconciler;
+class CapabilityService;
 
 class SystemViewModel : public QObject {
     Q_OBJECT
@@ -22,8 +23,19 @@ class SystemViewModel : public QObject {
     Q_PROPERTY(int streamFps READ streamFps NOTIFY streamFpsChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
 
+    // Indicators & Audio
+    Q_PROPERTY(bool ledEnabled READ ledEnabled WRITE setLedEnabled NOTIFY ledChanged)
+    Q_PROPERTY(int ledBrightness READ ledBrightness WRITE setLedBrightness NOTIFY ledChanged)
+    Q_PROPERTY(int audioMode READ audioMode WRITE setAudioMode NOTIFY audioModeChanged)
+    Q_PROPERTY(bool supportsLedControl READ supportsLedControl NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsLedBrightness READ supportsLedBrightness NOTIFY capabilitiesChanged)
+    Q_PROPERTY(bool supportsAudioModes READ supportsAudioModes NOTIFY capabilitiesChanged)
+
 public:
-    explicit SystemViewModel(CameraWorker *worker = nullptr, StateReconciler *reconciler = nullptr, QObject *parent = nullptr);
+    explicit SystemViewModel(CameraWorker *worker = nullptr,
+                            StateReconciler *reconciler = nullptr,
+                            CapabilityService *caps = nullptr,
+                            QObject *parent = nullptr);
 
     bool sleepOnExit() const { return m_settings.sleepOnExit; }
     void setSleepOnExit(bool on);
@@ -39,6 +51,19 @@ public:
 
     bool gestureLowTraffic() const { return m_settings.gestureLowTraffic; }
     void setGestureLowTraffic(bool on);
+
+    bool ledEnabled() const { return m_settings.ledEnabled; }
+    void setLedEnabled(bool on);
+
+    int ledBrightness() const { return m_settings.ledBrightness; }
+    void setLedBrightness(int level);
+
+    int audioMode() const { return m_settings.audioMode; }
+    void setAudioMode(int mode);
+
+    bool supportsLedControl() const;
+    bool supportsLedBrightness() const;
+    bool supportsAudioModes() const;
 
     int streamFps() const { return m_streamFps; }
     QString appVersion() const;
@@ -60,6 +85,9 @@ signals:
     void autoSleepDeviceChanged();
     void micSleepDeviceChanged();
     void gestureLowTrafficChanged();
+    void ledChanged();
+    void audioModeChanged();
+    void capabilitiesChanged();
     void streamFpsChanged();
     void settingsSaved();
     void logMessage(const QString &kind, const QString &message);
@@ -69,6 +97,7 @@ private:
 
     CameraWorker *m_worker = nullptr;
     StateReconciler *m_reconciler = nullptr;
+    CapabilityService *m_caps = nullptr;
     AppSettings m_settings;
     ConnectionState m_connState = ConnectionState::Disconnected;
     RunStatus m_runStatus = RunStatus::Unknown;

@@ -62,6 +62,9 @@ public slots:
     void cmdSetExposureMode(int mode);                 // 1=Manual, 2=Auto
     void cmdSetExposureAbsolute(int shutterTime, bool autoEnabled);
     void cmdSetFaceAe(bool enabled);
+    void cmdSetAntiFlicker(int freq);
+    void cmdSetLed(bool enabled, int brightness);
+    void cmdSetAudioMode(int mode);
     void cmdSetTrackSpeed(int speedType);              // 0=Slow, 1=Standard, 2=Fast
     void cmdSetVoiceControlState(int cmd, int state);
     void cmdSetVoiceControlLanguage(int lang);         // 0=Chinese, 1=English

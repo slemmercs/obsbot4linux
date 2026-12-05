@@ -74,6 +74,7 @@ QJsonObject Settings::toJson(const AppSettings &s) {
     img["wbTemp"] = s.wbTemp;
     img["exposure"] = s.exposure;
     img["hdr"] = s.hdr;
+    img["antiFlicker"] = s.antiFlicker;
     o["image"] = img;
 
     QJsonObject trk;
@@ -87,6 +88,9 @@ QJsonObject Settings::toJson(const AppSettings &s) {
     QJsonObject pwr;
     pwr["autoSleepIdx"] = s.autoSleepIdx;
     pwr["micSleepIdx"] = s.micSleepIdx;
+    pwr["ledEnabled"] = s.ledEnabled;
+    pwr["ledBrightness"] = s.ledBrightness;
+    pwr["audioMode"] = s.audioMode;
     o["power"] = pwr;
     o["tracking"] = trk;
     return o;
@@ -118,6 +122,7 @@ AppSettings Settings::fromJson(const QJsonObject &o) {
     s.wbTemp = img.value("wbTemp").toInt(s.wbTemp);
     s.exposure = img.value("exposure").toInt(s.exposure);
     s.hdr = img.value("hdr").toBool(s.hdr);
+    s.antiFlicker = std::clamp(img.value("antiFlicker").toInt(s.antiFlicker), 0, 3);
 
     const QJsonObject trk = o.value("tracking").toObject();
     s.trackFraming = trk.value("framing").toInt(s.trackFraming);
@@ -130,6 +135,9 @@ AppSettings Settings::fromJson(const QJsonObject &o) {
     const QJsonObject pwr = o.value("power").toObject();
     s.autoSleepIdx = std::clamp(pwr.value("autoSleepIdx").toInt(s.autoSleepIdx), 0, 5);
     s.micSleepIdx = std::clamp(pwr.value("micSleepIdx").toInt(s.micSleepIdx), 0, 2);
+    s.ledEnabled = pwr.value("ledEnabled").toBool(s.ledEnabled);
+    s.ledBrightness = std::clamp(pwr.value("ledBrightness").toInt(s.ledBrightness), 0, 4);
+    s.audioMode = std::clamp(pwr.value("audioMode").toInt(s.audioMode), 0, 2);
     return s;
 }
 

@@ -19,6 +19,8 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
     p.supportsFaceAutofocus = true;
     p.supportsGestureControl = true;
     p.supportsVoiceControl = true;
+    p.supportsGroupTracking = true;
+    p.supportsSpeechMode = true;
 
     p.supportsImageTuning = true;
     p.supportsWhiteBalance = true;
@@ -27,10 +29,14 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
     p.supportsFaceAe = true;
     p.supportsExposureCompensation = false;
     p.supportsHdr = false;
+    p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;
     p.supportsAutoSleep = true;
     p.supportsMicDuringSleep = true;
+    p.supportsLedControl = true;
+    p.supportsLedBrightness = true;
+    p.supportsAudioBeamforming = true;
 
     p.panRangeDeg = {-130.0, 130.0, 1.0, 0.0};
     p.tiltRangeDeg = {-60.0, 32.0, 1.0, 0.0};
@@ -64,16 +70,21 @@ DeviceProfile DeviceProfileRegistry::tiny2Profile() {
     p.supportsFaceAutofocus = true;
     p.supportsGestureControl = true;
     p.supportsVoiceControl = true;
+    p.supportsGroupTracking = true;
 
     p.supportsImageTuning = true;
     p.supportsWhiteBalance = true;
     p.supportsManualWbTemp = true;
     p.supportsExposureCompensation = true;
     p.supportsHdr = true;
+    p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;
     p.supportsAutoSleep = true;
     p.supportsMicDuringSleep = true;
+    p.supportsLedControl = true;
+    p.supportsLedBrightness = false;
+    p.supportsAudioBeamforming = false;
 
     p.panRangeDeg = {-140.0, 140.0, 1.0, 0.0};
     p.tiltRangeDeg = {-70.0, 30.0, 1.0, 0.0};
@@ -100,16 +111,21 @@ DeviceProfile DeviceProfileRegistry::meetProfile() {
     p.supportsFaceAutofocus = true;
     p.supportsGestureControl = false;
     p.supportsVoiceControl = false;
+    p.supportsGroupTracking = true;
 
     p.supportsImageTuning = true;
     p.supportsWhiteBalance = true;
     p.supportsManualWbTemp = true;
     p.supportsExposureCompensation = true;
     p.supportsHdr = true;
+    p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;
     p.supportsAutoSleep = true;
     p.supportsMicDuringSleep = true;
+    p.supportsLedControl = true;
+    p.supportsLedBrightness = false;
+    p.supportsAudioBeamforming = false;
 
     p.panRangeDeg = {0.0, 0.0, 0.0, 0.0};
     p.tiltRangeDeg = {0.0, 0.0, 0.0, 0.0};
@@ -142,10 +158,14 @@ DeviceProfile DeviceProfileRegistry::genericFallbackProfile() {
     p.supportsManualWbTemp = true;
     p.supportsExposureCompensation = false;
     p.supportsHdr = false;
+    p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;
     p.supportsAutoSleep = false;
     p.supportsMicDuringSleep = false;
+    p.supportsLedControl = true;
+    p.supportsLedBrightness = false;
+    p.supportsAudioBeamforming = false;
 
     p.panRangeDeg = {-90.0, 90.0, 1.0, 0.0};
     p.tiltRangeDeg = {-45.0, 30.0, 1.0, 0.0};

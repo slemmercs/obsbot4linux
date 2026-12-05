@@ -266,6 +266,50 @@ int MockCameraDevice::getHdr(bool &on) {
     return 0;
 }
 
+int MockCameraDevice::setAntiFlicker(AntiFlickerMode mode) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_antiFlicker = mode;
+    return 0;
+}
+
+int MockCameraDevice::getAntiFlicker(AntiFlickerMode &mode) {
+    mode = m_antiFlicker;
+    return 0;
+}
+
+int MockCameraDevice::setLedEnabled(bool enabled) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_ledEnabled = enabled;
+    return 0;
+}
+
+int MockCameraDevice::getLedEnabled(bool &enabled) {
+    enabled = m_ledEnabled;
+    return 0;
+}
+
+int MockCameraDevice::setLedBrightness(int level) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_ledBrightness = level;
+    return 0;
+}
+
+int MockCameraDevice::getLedBrightness(int &level) {
+    level = m_ledBrightness;
+    return 0;
+}
+
+int MockCameraDevice::setAudioMode(AudioMode mode) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_audioMode = mode;
+    return 0;
+}
+
+int MockCameraDevice::getAudioMode(AudioMode &mode) {
+    mode = m_audioMode;
+    return 0;
+}
+
 int MockCameraDevice::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio,
                                       const QString &name, bool aiTrack, int framing) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
