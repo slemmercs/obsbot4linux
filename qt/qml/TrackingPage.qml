@@ -149,19 +149,95 @@ RowLayout {
 
                 ToggleChip {
                     Layout.fillWidth: true
-                    text: "Gesture control"; tone: Theme.live
+                    text: "Gesture Control Master Switch"
+                    tone: Theme.live
                     enabled: cam.connectionVM.connected && cam.trackingVM.supportsGesture
                     checked: cam.trackingVM.gestureControl
                     onToggled: (c) => cam.trackingVM.gestureControl = c
                 }
 
                 Text {
-                    text: "Open palm beside your face starts/stops tracking; L-shape zooms in/out. Recognized on-device (optimal distance: 1.0–2.0 m)."
+                    text: "Recognized on-device (optimal distance: 1.0–2.0 m). Open palm beside face starts/stops tracking; L-shape controls zoom."
                     color: Theme.dimmer
                     font.family: Theme.sans
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                }
+
+                // Individual Gesture Switches
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 3
+                    columnSpacing: 8
+                    rowSpacing: 8
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsGesture && cam.trackingVM.gestureControl
+                    opacity: enabled ? 1.0 : 0.4
+
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Target Tracking (Palm)"
+                        tone: Theme.accent
+                        checked: cam.trackingVM.gestureTarget
+                        onToggled: (c) => cam.trackingVM.setGestureTarget(c)
+                    }
+
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Zoom Toggle (L-Shape)"
+                        tone: Theme.accent
+                        checked: cam.trackingVM.gestureZoom
+                        onToggled: (c) => cam.trackingVM.setGestureZoom(c)
+                    }
+
+                    ToggleChip {
+                        Layout.fillWidth: true
+                        text: "Dynamic Zoom"
+                        tone: Theme.accent
+                        checked: cam.trackingVM.gestureDynamicZoom
+                        onToggled: (c) => cam.trackingVM.setGestureDynamicZoom(c)
+                    }
+                }
+
+                // Custom Gesture Zoom Ratio
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    enabled: cam.connectionVM.connected && cam.trackingVM.supportsGesture && cam.trackingVM.gestureControl && cam.trackingVM.gestureZoom
+                    opacity: enabled ? 1.0 : 0.4
+
+                    SectionLabel { text: "Gesture zoom"; Layout.preferredWidth: 100 }
+
+                    Stepper {
+                        valueText: cam.trackingVM.gestureZoomFactor.toFixed(1) + "x"
+                        onDecrement: cam.trackingVM.setGestureZoomFactor(Math.max(1.1, cam.trackingVM.gestureZoomFactor - 0.1))
+                        onIncrement: cam.trackingVM.setGestureZoomFactor(Math.min(cam.trackingVM.maxZoom, cam.trackingVM.gestureZoomFactor + 0.1))
+                        showReset: true
+                        resetText: "2.0x"
+                        onReset: cam.trackingVM.setGestureZoomFactor(2.0)
+                    }
+
+                    Segmented {
+                        Layout.fillWidth: true
+                        options: cam.trackingVM.maxZoom >= 3.0 ? ["1.5x", "2.0x", "3.0x", "4.0x"] : ["1.2x", "1.5x", "1.8x", "2.0x"]
+                        currentIndex: {
+                            let f = cam.trackingVM.gestureZoomFactor;
+                            if (cam.trackingVM.maxZoom >= 3.0) {
+                                return Math.abs(f - 1.5) < 0.1 ? 0 : Math.abs(f - 2.0) < 0.1 ? 1 : Math.abs(f - 3.0) < 0.1 ? 2 : Math.abs(f - 4.0) < 0.1 ? 3 : -1;
+                            } else {
+                                return Math.abs(f - 1.2) < 0.1 ? 0 : Math.abs(f - 1.5) < 0.1 ? 1 : Math.abs(f - 1.8) < 0.1 ? 2 : Math.abs(f - 2.0) < 0.1 ? 3 : -1;
+                            }
+                        }
+                        onActivated: (i) => {
+                            if (cam.trackingVM.maxZoom >= 3.0) {
+                                const vals = [1.5, 2.0, 3.0, 4.0];
+                                cam.trackingVM.setGestureZoomFactor(vals[i]);
+                            } else {
+                                const vals = [1.2, 1.5, 1.8, 2.0];
+                                cam.trackingVM.setGestureZoomFactor(vals[i]);
+                            }
+                        }
+                    }
                 }
 
                 ToggleChip {
@@ -264,14 +340,14 @@ RowLayout {
                     }
                     ToggleChip {
                         Layout.fillWidth: true
-                        text: "\"Zoom In\""
+                        text: "\"Zoom In Closer\""
                         tone: Theme.accent
                         checked: cam.trackingVM.voiceZoomIn
                         onToggled: (c) => cam.trackingVM.setVoiceZoomIn(c)
                     }
                     ToggleChip {
                         Layout.fillWidth: true
-                        text: "\"Zoom Out\""
+                        text: "\"Zoom Out Further\""
                         tone: Theme.accent
                         checked: cam.trackingVM.voiceZoomOut
                         onToggled: (c) => cam.trackingVM.setVoiceZoomOut(c)

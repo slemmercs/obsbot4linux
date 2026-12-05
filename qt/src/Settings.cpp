@@ -83,6 +83,10 @@ QJsonObject Settings::toJson(const AppSettings &s) {
     trk["zone"] = s.trackZone;
     trk["sensitivity"] = s.sensitivity;
     trk["gesture"] = s.gesture;
+    trk["gestureTarget"] = s.gestureTarget;
+    trk["gestureZoom"] = s.gestureZoom;
+    trk["gestureDynamicZoom"] = s.gestureDynamicZoom;
+    trk["gestureZoomFactor"] = s.gestureZoomFactor;
     trk["gestureLowTraffic"] = s.gestureLowTraffic;
 
     QJsonObject pwr;
@@ -130,6 +134,10 @@ AppSettings Settings::fromJson(const QJsonObject &o) {
     s.trackZone = trk.value("zone").toInt(s.trackZone);
     s.sensitivity = trk.value("sensitivity").toInt(s.sensitivity);
     s.gesture = trk.value("gesture").toBool(s.gesture);
+    s.gestureTarget = trk.value("gestureTarget").toBool(s.gestureTarget);
+    s.gestureZoom = trk.value("gestureZoom").toBool(s.gestureZoom);
+    s.gestureDynamicZoom = trk.value("gestureDynamicZoom").toBool(s.gestureDynamicZoom);
+    s.gestureZoomFactor = trk.value("gestureZoomFactor").toDouble(s.gestureZoomFactor);
     s.gestureLowTraffic = trk.value("gestureLowTraffic").toBool(s.gestureLowTraffic);
 
     const QJsonObject pwr = o.value("power").toObject();

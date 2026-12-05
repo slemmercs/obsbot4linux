@@ -268,6 +268,15 @@ RowLayout {
                     checked: root.vm.faceAe
                     onToggled: (c) => root.vm.faceAe = c
                 }
+
+                ToggleChip {
+                    Layout.fillWidth: true
+                    text: "HDR (High Dynamic Range)"
+                    tone: Theme.live
+                    enabled: cam.connectionVM.connected && root.vm.supportsHdr
+                    checked: root.vm.hdrOn
+                    onToggled: (c) => root.vm.hdrOn = c
+                }
             }
         }
 

@@ -161,4 +161,8 @@ if(BUILD_TESTS)
     add_executable(tracking_viewmodel_test tests/tracking_viewmodel_test.cpp src/viewmodel/TrackingViewModel.cpp src/service/StateReconciler.cpp src/service/CapabilityService.cpp src/service/EventBus.cpp src/domain/DeviceProfileRegistry.cpp)
     target_link_libraries(tracking_viewmodel_test PRIVATE Qt6::Core Qt6::Gui)
     add_test(NAME tracking_viewmodel COMMAND tracking_viewmodel_test)
+
+    add_executable(image_tuning_viewmodel_test tests/image_tuning_viewmodel_test.cpp src/viewmodel/ImageTuningViewModel.cpp src/service/StateReconciler.cpp src/service/CapabilityService.cpp src/service/EventBus.cpp src/domain/DeviceProfileRegistry.cpp)
+    target_link_libraries(image_tuning_viewmodel_test PRIVATE Qt6::Core Qt6::Gui)
+    add_test(NAME image_tuning_viewmodel COMMAND image_tuning_viewmodel_test)
 endif()

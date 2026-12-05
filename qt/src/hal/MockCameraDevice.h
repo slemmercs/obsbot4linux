@@ -26,6 +26,7 @@ public:
 
     void setStatusCallback(StatusCallback cb) override;
     void setDisconnectCallback(DisconnectCallback cb) override;
+    void setEventNotifyCallback(EventNotifyCallback cb) override;
     void enableStatusCallback(bool enable) override;
 
     int wake() override;
@@ -51,6 +52,8 @@ public:
     int setTrackSpeed(int speedType) override;
     int setFaceFocus(bool on) override;
     int setGestureControl(bool on) override;
+    int setGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor) override;
+    int getGestureGranular(bool &masterOn, bool &targetSelect, bool &zoomToggle, bool &dynamicZoom, double &zoomFactor) override;
 
     int setVoiceControlState(int cmd, int state) override;
     int setVoiceControlLanguage(int lang) override;
@@ -93,6 +96,7 @@ private:
     DeviceProfile m_profile;
     StatusCallback m_statusCb;
     DisconnectCallback m_disconnectCb;
+    EventNotifyCallback m_eventNotifyCb;
 
     RunStatus m_runStatus = RunStatus::Awake;
     GimbalAttitude m_attitude{0.0, 0.0, 0.0};
@@ -105,6 +109,10 @@ private:
     TrackingFramingTarget m_framing = TrackingFramingTarget::FullBody;
     bool m_faceFocus = true;
     bool m_gesture = false;
+    bool m_gestureTarget = true;
+    bool m_gestureZoom = true;
+    bool m_gestureDynamicZoom = false;
+    double m_gestureZoomFactor = 2.0;
     bool m_hdr = false;
     int m_autoSleep = 0;
     bool m_micDuringSleep = false;

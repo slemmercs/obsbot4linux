@@ -28,7 +28,7 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
     p.supportsExposure = true;
     p.supportsFaceAe = true;
     p.supportsExposureCompensation = false;
-    p.supportsHdr = false;
+    p.supportsHdr = true;
     p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;
@@ -73,7 +73,7 @@ DeviceProfile DeviceProfileRegistry::tiny3LiteProfile() {
     p.supportsExposure = true;
     p.supportsFaceAe = true;
     p.supportsExposureCompensation = false;
-    p.supportsHdr = false;
+    p.supportsHdr = true;
     p.supportsAntiFlicker = true;
 
     p.supportsSleepState = true;

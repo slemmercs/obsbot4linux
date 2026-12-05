@@ -177,6 +177,9 @@ void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
 
     // Subscribe to the periodic status push (~2–3 s) for run/AI/zoom state.
     d->setDevStatusCallbackFunc(&CameraWorker::sdkStatusTrampoline, this);
+    m_cameraDevice->setEventNotifyCallback([this](int type, const void *res, int len) {
+        CameraWorker::sdkDevEventTrampoline(this, type, res, len);
+    });
     m_cameraDevice->enableStatusCallback(true);
 
     emit logLine("ok", QStringLiteral("connected: %1  (SN %2, fw %3, %4)")
@@ -229,6 +232,45 @@ void CameraWorker::sdkStatusTrampoline(void *param, const void *data) {
             self->onSdkStatus(run, ai, aiSub, face, hdr, hdrSup, fps, sleepMicro, autoSleep, voiceCtrl, voiceLang, trackerSpeed);
         },
         Qt::QueuedConnection);
+}
+
+void CameraWorker::sdkDevEventTrampoline(void *param, int32_t event_type, const void *result, int32_t len) {
+    if (!param) return;
+    auto *self = static_cast<CameraWorker *>(param);
+    uint32_t val = 0;
+    if (result && len >= 1) {
+        if (len >= 4) {
+            val = *reinterpret_cast<const uint32_t *>(result);
+        } else {
+            val = *reinterpret_cast<const uint8_t *>(result);
+        }
+    }
+    QMetaObject::invokeMethod(
+        self, [self, event_type, val, len]() {
+            self->onDevEventNotify(event_type, val, len);
+        },
+        Qt::QueuedConnection);
+}
+
+void CameraWorker::onDevEventNotify(int eventType, uint32_t val, int len) {
+    if (m_shuttingDown || !m_cameraDevice) return;
+    emit logLine("info", QStringLiteral("device push event: type=%1 val=%2 len=%3").arg(eventType).arg(val).arg(len));
+    // Event 1017 (0x3f9) or 20 (0x14): Target tracking state toggle (palm gesture)
+    if (eventType == 1017 || eventType == 20) {
+        const bool active = (val != 0);
+        m_aiTracking = active;
+        m_latestTelemetry.rawAiMode = active ? m_lastAiOnMode : Device::AiWorkModeNone;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+        emit statusUpdate(
+            static_cast<int>(m_latestTelemetry.runState),
+            m_latestTelemetry.rawAiMode,
+            m_latestTelemetry.rawAiSubMode,
+            m_latestTelemetry.zoomRatio,
+            true
+        );
+        emit logLine("ok", QStringLiteral("gesture tracking target: %1").arg(active ? "active (locked)" : "inactive (unlocked)"));
+    }
 }
 
 void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl, int voiceLang, int trackerSpeed) {
@@ -665,15 +707,24 @@ void CameraWorker::cmdSetFace(bool on) {
 }
 
 void CameraWorker::cmdSetGesture(bool on, bool lowTraffic) {
+    cmdSetGestureGranular(on, on, on, false, 2.0, lowTraffic);
+}
+
+void CameraWorker::cmdSetGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor, bool lowTraffic) {
     const QString a = QStringLiteral("gesture");
     if (!requireDevice(a)) return;
-    emit logLine("cmd", QStringLiteral("→ gesture %1").arg(on ? "on" : "off"));
-    const int rc = m_cameraDevice->setGestureControl(on);
+    emit logLine("cmd", QStringLiteral("→ gesture: master=%1 target=%2 zoom=%3 dynZoom=%4 factor=%5x")
+                            .arg(masterOn ? "on" : "off")
+                            .arg(targetSelect ? "on" : "off")
+                            .arg(zoomToggle ? "on" : "off")
+                            .arg(dynamicZoom ? "on" : "off")
+                            .arg(zoomFactor, 0, 'f', 1));
+    const int rc = m_cameraDevice->setGestureGranular(masterOn, targetSelect, zoomToggle, dynamicZoom, zoomFactor);
     const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc, on ? QStringLiteral("on") : QStringLiteral("off"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("gesture %1  rc=%2").arg(on ? "on" : "off").arg(rc));
+    emit commandResult(a, ok, rc, ok ? QStringLiteral("applied") : QStringLiteral("rejected"));
+    emit logLine(ok ? "ok" : "warn", QStringLiteral("gesture %1  rc=%2").arg(masterOn ? "on" : "off").arg(rc));
     if (ok)
-        setGestureFriendly(on && lowTraffic);
+        setGestureFriendly(masterOn && lowTraffic);
 }
 
 void CameraWorker::cmdSetHdr(bool on) {

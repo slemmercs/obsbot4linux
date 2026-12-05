@@ -31,10 +31,8 @@ TrackingViewModel::TrackingViewModel(CameraWorker *worker,
     connect(&bus, &EventBus::connectionStateChanged, this, [this](ConnectionState state, const DeviceIdentity &) {
         emit capabilitiesChanged();
         if (state == ConnectionState::Connected) {
-            if (m_gestureControl && m_worker) {
-                QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
-                                          Q_ARG(bool, m_gestureControl),
-                                          Q_ARG(bool, m_lowTraffic));
+            if (m_gestureControl) {
+                syncGestureToWorker();
             }
         } else {
             if (m_gestureTestActive) {
@@ -241,14 +239,70 @@ void TrackingViewModel::setFaceFocus(bool on) {
     }
 }
 
+double TrackingViewModel::maxZoom() const {
+    if (m_caps && m_caps->profile().zoomRange.max > 1.0) {
+        return m_caps->profile().zoomRange.max;
+    }
+    return 2.0;
+}
+
+void TrackingViewModel::syncGestureToWorker() {
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetGestureGranular", Qt::QueuedConnection,
+                                  Q_ARG(bool, m_gestureControl),
+                                  Q_ARG(bool, m_gestureTarget),
+                                  Q_ARG(bool, m_gestureZoom),
+                                  Q_ARG(bool, m_gestureDynamicZoom),
+                                  Q_ARG(double, m_gestureZoomFactor),
+                                  Q_ARG(bool, m_lowTraffic));
+    }
+}
+
 void TrackingViewModel::setGestureControl(bool on) {
     if (m_gestureControl != on) {
         m_gestureControl = on;
         emit gestureControlChanged();
-        if (m_worker) {
-            QMetaObject::invokeMethod(m_worker, "cmdSetGesture", Qt::QueuedConnection,
-                                      Q_ARG(bool, on),
-                                      Q_ARG(bool, m_lowTraffic));
+        syncGestureToWorker();
+    }
+}
+
+void TrackingViewModel::setGestureTarget(bool on) {
+    if (m_gestureTarget != on) {
+        m_gestureTarget = on;
+        emit gestureConfigChanged();
+        if (m_gestureControl) {
+            syncGestureToWorker();
+        }
+    }
+}
+
+void TrackingViewModel::setGestureZoom(bool on) {
+    if (m_gestureZoom != on) {
+        m_gestureZoom = on;
+        emit gestureConfigChanged();
+        if (m_gestureControl) {
+            syncGestureToWorker();
+        }
+    }
+}
+
+void TrackingViewModel::setGestureDynamicZoom(bool on) {
+    if (m_gestureDynamicZoom != on) {
+        m_gestureDynamicZoom = on;
+        emit gestureConfigChanged();
+        if (m_gestureControl) {
+            syncGestureToWorker();
+        }
+    }
+}
+
+void TrackingViewModel::setGestureZoomFactor(double factor) {
+    const double clamped = std::clamp(factor, 1.1, maxZoom());
+    if (std::abs(m_gestureZoomFactor - clamped) > 0.05) {
+        m_gestureZoomFactor = clamped;
+        emit gestureConfigChanged();
+        if (m_gestureControl) {
+            syncGestureToWorker();
         }
     }
 }
@@ -262,6 +316,21 @@ void TrackingViewModel::setLowTraffic(bool on) {
                                       Q_ARG(bool, on));
         }
     }
+}
+
+namespace {
+int cmdToBit(int cmd) {
+    switch (cmd) {
+    case 0: return 0; // AudioCtrlHiTiny -> bit 0
+    case 1: return 1; // AudioCtrlSleepTiny -> bit 1
+    case 2: return 4; // AudioCtrlTrack -> bit 4
+    case 3: return 5; // AudioCtrlUnlock -> bit 5
+    case 4: return 2; // AudioCtrlZoomIn -> bit 2
+    case 5: return 3; // AudioCtrlZoomOut -> bit 3
+    case 6: return 6; // AudioCtrlPreset -> bit 6
+    default: return -1;
+    }
+}
 }
 
 bool TrackingViewModel::voiceControlMaster() const {
@@ -291,17 +360,20 @@ void TrackingViewModel::setVoiceLanguage(int lang) {
 
 bool TrackingViewModel::voiceHiTiny() const { return (m_voiceControlMask & (1 << 0)) != 0; }
 bool TrackingViewModel::voiceSleepTiny() const { return (m_voiceControlMask & (1 << 1)) != 0; }
-bool TrackingViewModel::voiceTrack() const { return (m_voiceControlMask & (1 << 2)) != 0; }
-bool TrackingViewModel::voiceUnlock() const { return (m_voiceControlMask & (1 << 3)) != 0; }
-bool TrackingViewModel::voiceZoomIn() const { return (m_voiceControlMask & (1 << 4)) != 0; }
-bool TrackingViewModel::voiceZoomOut() const { return (m_voiceControlMask & (1 << 5)) != 0; }
+bool TrackingViewModel::voiceZoomIn() const { return (m_voiceControlMask & (1 << 2)) != 0; }
+bool TrackingViewModel::voiceZoomOut() const { return (m_voiceControlMask & (1 << 3)) != 0; }
+bool TrackingViewModel::voiceTrack() const { return (m_voiceControlMask & (1 << 4)) != 0; }
+bool TrackingViewModel::voiceUnlock() const { return (m_voiceControlMask & (1 << 5)) != 0; }
 bool TrackingViewModel::voicePreset() const { return (m_voiceControlMask & (1 << 6)) != 0; }
 
 void TrackingViewModel::setVoiceCommand(int cmd, bool enabled) {
-    if (enabled) {
-        m_voiceControlMask |= (1 << cmd);
-    } else {
-        m_voiceControlMask &= ~(1 << cmd);
+    const int bit = cmdToBit(cmd);
+    if (bit >= 0) {
+        if (enabled) {
+            m_voiceControlMask |= (1 << bit);
+        } else {
+            m_voiceControlMask &= ~(1 << bit);
+        }
     }
     emit voiceControlChanged();
     if (m_worker) {

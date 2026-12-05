@@ -17,6 +17,8 @@ public:
     using DisconnectCallback = std::function<void(const QString &reason)>;
 
     // Connection & Lifecycle
+    using EventNotifyCallback = std::function<void(int eventType, const void *result, int len)>;
+
     virtual bool open() = 0;
     virtual void close() = 0;
     virtual bool isConnected() const = 0;
@@ -25,6 +27,7 @@ public:
 
     virtual void setStatusCallback(StatusCallback cb) = 0;
     virtual void setDisconnectCallback(DisconnectCallback cb) = 0;
+    virtual void setEventNotifyCallback(EventNotifyCallback cb) = 0;
     virtual void enableStatusCallback(bool enable) = 0;
 
     // Power & Sleep
@@ -54,6 +57,8 @@ public:
     virtual int setTrackSpeed(int speedType) = 0;
     virtual int setFaceFocus(bool on) = 0;
     virtual int setGestureControl(bool on) = 0;
+    virtual int setGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor) = 0;
+    virtual int getGestureGranular(bool &masterOn, bool &targetSelect, bool &zoomToggle, bool &dynamicZoom, double &zoomFactor) = 0;
 
     // Voice Control
     virtual int setVoiceControlState(int cmd, int state) = 0;

@@ -56,6 +56,10 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_ptzVM->setFovIndex(m_settings.fovIndex);
     m_presetVM->setStartupPreset(m_settings.startupPreset);
     m_presetVM->setAiReturnPreset(m_settings.aiReturnPreset);
+    m_trackingVM->setGestureTarget(m_settings.gestureTarget);
+    m_trackingVM->setGestureZoom(m_settings.gestureZoom);
+    m_trackingVM->setGestureDynamicZoom(m_settings.gestureDynamicZoom);
+    m_trackingVM->setGestureZoomFactor(m_settings.gestureZoomFactor);
     m_trackingVM->setLowTraffic(m_settings.gestureLowTraffic);
     m_trackingVM->setGestureControl(m_settings.gesture);
     m_systemVM->setAutoSleepIndex(m_settings.autoSleepIdx);
@@ -123,6 +127,28 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
         if (m_settings.gestureLowTraffic != m_trackingVM->lowTraffic()) {
             m_settings.gestureLowTraffic = m_trackingVM->lowTraffic();
             m_systemVM->setGestureLowTraffic(m_settings.gestureLowTraffic);
+            changed = true;
+        }
+        if (changed) {
+            persist();
+        }
+    });
+    connect(m_trackingVM, &Obsbot::TrackingViewModel::gestureConfigChanged, this, [this]() {
+        bool changed = false;
+        if (m_settings.gestureTarget != m_trackingVM->gestureTarget()) {
+            m_settings.gestureTarget = m_trackingVM->gestureTarget();
+            changed = true;
+        }
+        if (m_settings.gestureZoom != m_trackingVM->gestureZoom()) {
+            m_settings.gestureZoom = m_trackingVM->gestureZoom();
+            changed = true;
+        }
+        if (m_settings.gestureDynamicZoom != m_trackingVM->gestureDynamicZoom()) {
+            m_settings.gestureDynamicZoom = m_trackingVM->gestureDynamicZoom();
+            changed = true;
+        }
+        if (m_settings.gestureZoomFactor != m_trackingVM->gestureZoomFactor()) {
+            m_settings.gestureZoomFactor = m_trackingVM->gestureZoomFactor();
             changed = true;
         }
         if (changed) {

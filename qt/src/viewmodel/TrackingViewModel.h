@@ -22,6 +22,11 @@ class TrackingViewModel : public QObject {
     Q_PROPERTY(int trackSpeed READ trackSpeed WRITE setTrackSpeed NOTIFY trackSpeedChanged)
     Q_PROPERTY(bool faceFocus READ faceFocus WRITE setFaceFocus NOTIFY faceFocusChanged)
     Q_PROPERTY(bool gestureControl READ gestureControl WRITE setGestureControl NOTIFY gestureControlChanged)
+    Q_PROPERTY(bool gestureTarget READ gestureTarget WRITE setGestureTarget NOTIFY gestureConfigChanged)
+    Q_PROPERTY(bool gestureZoom READ gestureZoom WRITE setGestureZoom NOTIFY gestureConfigChanged)
+    Q_PROPERTY(bool gestureDynamicZoom READ gestureDynamicZoom WRITE setGestureDynamicZoom NOTIFY gestureConfigChanged)
+    Q_PROPERTY(double gestureZoomFactor READ gestureZoomFactor WRITE setGestureZoomFactor NOTIFY gestureConfigChanged)
+    Q_PROPERTY(double maxZoom READ maxZoom NOTIFY capabilitiesChanged)
     Q_PROPERTY(bool lowTraffic READ lowTraffic WRITE setLowTraffic NOTIFY gestureControlChanged)
     Q_PROPERTY(bool gestureTestActive READ gestureTestActive NOTIFY gestureTestChanged)
     Q_PROPERTY(int gestureTestRemaining READ gestureTestRemaining NOTIFY gestureTestChanged)
@@ -63,6 +68,11 @@ public:
     int trackSpeed() const { return m_trackSpeed; }
     bool faceFocus() const { return m_faceFocus; }
     bool gestureControl() const { return m_gestureControl; }
+    bool gestureTarget() const { return m_gestureTarget; }
+    bool gestureZoom() const { return m_gestureZoom; }
+    bool gestureDynamicZoom() const { return m_gestureDynamicZoom; }
+    double gestureZoomFactor() const { return m_gestureZoomFactor; }
+    double maxZoom() const;
     bool lowTraffic() const { return m_lowTraffic; }
 
     bool supportsAiTracking() const;
@@ -83,27 +93,22 @@ public:
     void setVoiceLanguage(int lang);
 
     bool voiceHiTiny() const;
-    void setVoiceHiTiny(bool on);
-
     bool voiceSleepTiny() const;
-    void setVoiceSleepTiny(bool on);
-
     bool voiceTrack() const;
-    void setVoiceTrack(bool on);
-
     bool voiceUnlock() const;
-    void setVoiceUnlock(bool on);
-
     bool voiceZoomIn() const;
-    void setVoiceZoomIn(bool on);
-
     bool voiceZoomOut() const;
-    void setVoiceZoomOut(bool on);
-
     bool voicePreset() const;
-    void setVoicePreset(bool on);
 
 public slots:
+    void setVoiceHiTiny(bool on);
+    void setVoiceSleepTiny(bool on);
+    void setVoiceTrack(bool on);
+    void setVoiceUnlock(bool on);
+    void setVoiceZoomIn(bool on);
+    void setVoiceZoomOut(bool on);
+    void setVoicePreset(bool on);
+
     void setAiMode(int mode);
     void setAiTracking(bool on) { setAiMode(on ? 2 : 0); }
     void setGroupTracking(bool on) { setAiMode(on ? 1 : 0); }
@@ -111,6 +116,10 @@ public slots:
     void setTrackSpeed(int speed);
     void setFaceFocus(bool on);
     void setGestureControl(bool on);
+    void setGestureTarget(bool on);
+    void setGestureZoom(bool on);
+    void setGestureDynamicZoom(bool on);
+    void setGestureZoomFactor(double factor);
     void setLowTraffic(bool on);
     void setVoiceCommand(int cmd, bool enabled);
     void gestureQuietTest();
@@ -122,6 +131,7 @@ signals:
     void trackSpeedChanged();
     void faceFocusChanged();
     void gestureControlChanged();
+    void gestureConfigChanged();
     void gestureTestChanged();
     void voiceControlChanged();
     void capabilitiesChanged();
@@ -132,6 +142,7 @@ private slots:
 private:
     void applyVoiceControlStatus(int mask, int lang);
     void applyTrackSpeedStatus(int speed);
+    void syncGestureToWorker();
 
     CameraWorker *m_worker = nullptr;
     StateReconciler *m_reconciler = nullptr;
@@ -144,7 +155,11 @@ private:
     int m_trackSpeed = 1; // 0=Slow, 1=Standard, 2=Fast
     bool m_faceFocus = true;
     bool m_gestureControl = false;
-    bool m_lowTraffic = true;
+    bool m_gestureTarget = true;
+    bool m_gestureZoom = true;
+    bool m_gestureDynamicZoom = false;
+    double m_gestureZoomFactor = 2.0;
+    bool m_lowTraffic = false;
     bool m_gestureTestActive = false;
     int m_gestureTestRemaining = 0;
     QTimer *m_gestureTestTimer = nullptr;

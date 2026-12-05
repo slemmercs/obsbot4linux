@@ -1,6 +1,12 @@
 #include "ObsbotSdkBridge.h"
+#include "V4l2DeviceResolver.h"
 #include "../domain/DeviceProfileRegistry.h"
 #include <dev/devs.hpp>
+
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+#include <linux/videodev2.h>
 
 namespace Obsbot {
 
@@ -45,6 +51,9 @@ ObsbotSdkBridge::~ObsbotSdkBridge() {
 void ObsbotSdkBridge::setDevice(std::shared_ptr<Device> dev) {
     m_dev = std::move(dev);
     updateIdentityAndProfile();
+    if (m_dev && m_eventNotifyCb) {
+        m_dev->setDevEventNotifyCallbackFunc(&ObsbotSdkBridge::sdkDevEventTrampoline, this);
+    }
 }
 
 void ObsbotSdkBridge::updateIdentityAndProfile() {
@@ -70,6 +79,7 @@ bool ObsbotSdkBridge::open() {
 void ObsbotSdkBridge::close() {
     if (m_dev) {
         m_dev->enableDevStatusCallback(false);
+        m_dev->setDevEventNotifyCallbackFunc(nullptr, nullptr);
     }
 }
 
@@ -95,6 +105,21 @@ void ObsbotSdkBridge::setStatusCallback(StatusCallback cb) {
 
 void ObsbotSdkBridge::setDisconnectCallback(DisconnectCallback cb) {
     m_disconnectCb = std::move(cb);
+}
+
+void ObsbotSdkBridge::setEventNotifyCallback(EventNotifyCallback cb) {
+    m_eventNotifyCb = std::move(cb);
+    if (m_dev && m_eventNotifyCb) {
+        m_dev->setDevEventNotifyCallbackFunc(&ObsbotSdkBridge::sdkDevEventTrampoline, this);
+    }
+}
+
+void ObsbotSdkBridge::sdkDevEventTrampoline(void *param, int32_t event_type, const void *result, int32_t len) {
+    if (!param) return;
+    auto *self = static_cast<ObsbotSdkBridge *>(param);
+    if (self->m_eventNotifyCb) {
+        self->m_eventNotifyCb(event_type, result, len);
+    }
 }
 
 void ObsbotSdkBridge::enableStatusCallback(bool enable) {
@@ -372,35 +397,89 @@ int ObsbotSdkBridge::setTrackSpeed(int speedType) {
 }
 
 int ObsbotSdkBridge::setGestureControl(bool on) {
+    return setGestureGranular(on, on, on, false, 2.0);
+}
+
+int ObsbotSdkBridge::setGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor) {
     if (!m_dev) return -1;
     int okCount = 0;
     const ObsbotProductType pType = m_dev->productType();
     const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
 
-    // 1. Parameter switches (verified on Tiny 3 Lite hardware via sdk-probe)
-    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeGesture, on) == 0) okCount++;
-    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, on) == 0) okCount++;
-    if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeZoom, on) == 0) okCount++;
+    if (isTiny3) {
+        // STRICTLY MODERN REMO V3 PROTOCOL ONLY FOR TINY 3 / TINY 3 LITE
+        // Uses Remo v3 opcode 0x0b / 0x7e (cmd_set=11, cmd_id=126).
+        // Zero legacy calls executed to prevent firmware confusion or watchdog reset.
+        if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeGesture, masterOn) == 0) okCount++;
+        if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeTargetSelection, targetSelect) == 0) okCount++;
+        if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeZoom, zoomToggle) == 0) okCount++;
+        if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeDynamicZoom, dynamicZoom) == 0) okCount++;
 
-    // 2. Dedicated switches (Tiny 2, Tiny 3 / Lite, Tail Air)
-    if (m_dev->aiSetGestureTargetSelectR(on) == 0) okCount++;
-    if (m_dev->aiSetGestureZoomR(on) == 0) okCount++;
+        // dev.hpp: DevGestureParaTypeZoomFactor takes a float in 100x units (e.g. 200.0f = 2.0x)
+        const float factor100x = static_cast<float>(zoomFactor * 100.0);
+        if (m_dev->aiSetGestureParaR(Device::DevGestureParaTypeZoomFactor, factor100x) == 0) okCount++;
 
-    // 3. Individual gesture switches
-    if (m_dev->aiSetGestureCtrlIndividualR(0, on) == 0) okCount++;
-    if (m_dev->aiSetGestureCtrlIndividualR(1, on) == 0) okCount++;
-    if (m_dev->aiSetGestureCtrlIndividualR(2, on) == 0) okCount++;
-
-    // 4. Legacy UVC extension switch (Tiny 1, Tiny 4K, Meet2 only - NEVER call on Tiny 3)
-    if (!isTiny3) {
-        if (m_dev->cameraSetGestureControlU(on, 0, on, 200) == 0) okCount++;
+        qDebug("[bridge] Tiny3 setGestureGranular master=%d target=%d zoom=%d dynZoom=%d factor=%.1f (100x=%.1f) -> okCount=%d",
+               masterOn, targetSelect, zoomToggle, dynamicZoom, zoomFactor, factor100x, okCount);
+        return (okCount > 0) ? 0 : -1;
+    } else {
+        // Legacy cameras (Tiny 1, Tiny 4K, Tiny 2, Tail Air)
+        if (pType == ObsbotProdTailAir || pType == ObsbotProdTiny2) {
+            if (m_dev->aiSetGestureTargetSelectR(targetSelect) == 0) okCount++;
+            if (m_dev->aiSetGestureZoomR(zoomToggle) == 0) okCount++;
+            if (m_dev->aiSetGestureCtrlIndividualR(0, targetSelect) == 0) okCount++;
+            if (m_dev->aiSetGestureCtrlIndividualR(1, zoomToggle) == 0) okCount++;
+            if (m_dev->aiSetGestureCtrlIndividualR(2, dynamicZoom) == 0) okCount++;
+            if (m_dev->aiSetGestureZoomFactorR(static_cast<float>(zoomFactor)) == 0) okCount++;
+        } else {
+            // Tiny 1 / Tiny 4K (UVC extension)
+            const uint16_t val = static_cast<uint16_t>(zoomFactor * 100.0);
+            if (m_dev->cameraSetGestureControlU(targetSelect, 0, zoomToggle, val) == 0) okCount++;
+        }
+        return (okCount > 0) ? 0 : -1;
     }
+}
 
-    return (okCount > 0) ? 0 : -1;
+int ObsbotSdkBridge::getGestureGranular(bool &masterOn, bool &targetSelect, bool &zoomToggle, bool &dynamicZoom, double &zoomFactor) {
+    if (!m_dev) return -1;
+    const ObsbotProductType pType = m_dev->productType();
+    const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
+
+    if (isTiny3) {
+        bool m = false, t = false, z = false, dz = false;
+        float f = 200.0f;
+        int rc0 = m_dev->aiGetGestureParaR(Device::DevGestureParaTypeGesture, m);
+        int rc1 = m_dev->aiGetGestureParaR(Device::DevGestureParaTypeTargetSelection, t);
+        int rc2 = m_dev->aiGetGestureParaR(Device::DevGestureParaTypeZoom, z);
+        int rc3 = m_dev->aiGetGestureParaR(Device::DevGestureParaTypeDynamicZoom, dz);
+        int rc4 = m_dev->aiGetGestureParaR(Device::DevGestureParaTypeZoomFactor, f);
+        if (rc0 == 0 || rc1 == 0 || rc2 == 0 || rc3 == 0 || rc4 == 0) {
+            masterOn = m;
+            targetSelect = t;
+            zoomToggle = z;
+            dynamicZoom = dz;
+            zoomFactor = (f > 10.0f) ? (f / 100.0) : 2.0;
+            return 0;
+        }
+        return -1;
+    } else {
+        Device::AiStatus aiStatus{};
+        if (m_dev->aiGetAiStatusR(&aiStatus) == 0) {
+            masterOn = aiStatus.gesture_target || aiStatus.gesture_zoom;
+            targetSelect = aiStatus.gesture_target;
+            zoomToggle = aiStatus.gesture_zoom;
+            dynamicZoom = aiStatus.gesture_dynamic_zoom;
+            zoomFactor = aiStatus.gesture_zoom_factor > 0 ? (aiStatus.gesture_zoom_factor / 100.0) : 2.0;
+            return 0;
+        }
+        return -1;
+    }
 }
 
 int ObsbotSdkBridge::setVoiceControlState(int cmd, int state) {
     if (!m_dev) return -1;
+    // Set zoom factor percentage to 100 so voice zoom commands know the target step
+    m_dev->cameraSetAudioCtrlStateU(Device::AudioCtrlZoomFactor, 100);
     return m_dev->cameraSetAudioCtrlStateU(static_cast<Device::AudioCtrlCmdType>(cmd), state);
 }
 
@@ -437,17 +516,65 @@ int ObsbotSdkBridge::setWhiteBalance(WhiteBalanceMode mode, int tempKelvin) {
     const auto sdkMode = (mode == WhiteBalanceMode::Auto)
                              ? Device::DevWhiteBalanceAuto
                              : Device::DevWhiteBalanceManual;
-    return m_dev->cameraSetWhiteBalanceR(sdkMode, tempKelvin);
+    int rc = m_dev->cameraSetWhiteBalanceR(sdkMode, tempKelvin);
+    if (rc != RM_RET_OK) {
+        // Fallback to V4L2 user controls directly if SDK call fails
+        const QString devNode = V4l2DeviceResolver::findObsbotVideoDevice();
+        if (!devNode.isEmpty()) {
+            int fd = ::open(devNode.toLatin1().constData(), O_RDWR);
+            if (fd >= 0) {
+                struct v4l2_control ctrl{};
+                if (mode == WhiteBalanceMode::Auto) {
+                    ctrl.id = V4L2_CID_AUTO_WHITE_BALANCE;
+                    ctrl.value = 1;
+                    if (::ioctl(fd, VIDIOC_S_CTRL, &ctrl) == 0) {
+                        rc = RM_RET_OK;
+                    }
+                } else {
+                    ctrl.id = V4L2_CID_AUTO_WHITE_BALANCE;
+                    ctrl.value = 0;
+                    ::ioctl(fd, VIDIOC_S_CTRL, &ctrl);
+                    ctrl.id = V4L2_CID_WHITE_BALANCE_TEMPERATURE;
+                    ctrl.value = tempKelvin;
+                    if (::ioctl(fd, VIDIOC_S_CTRL, &ctrl) == 0) {
+                        rc = RM_RET_OK;
+                    }
+                }
+                ::close(fd);
+            }
+        }
+    }
+    return rc;
 }
 
 int ObsbotSdkBridge::getWhiteBalance(WhiteBalanceMode &mode, int &tempKelvin) {
     if (!m_dev) return -1;
     Device::DevWhiteBalanceType wb_type = Device::DevWhiteBalanceAuto;
     int32_t wb_param = 5000;
-    const int rc = m_dev->cameraGetWhiteBalanceR(wb_type, wb_param);
+    int rc = m_dev->cameraGetWhiteBalanceR(wb_type, wb_param);
     if (rc == RM_RET_OK) {
         mode = (wb_type == Device::DevWhiteBalanceAuto) ? WhiteBalanceMode::Auto : WhiteBalanceMode::Manual;
         tempKelvin = wb_param;
+        return rc;
+    }
+    // Fallback to V4L2 user controls
+    const QString devNode = V4l2DeviceResolver::findObsbotVideoDevice();
+    if (!devNode.isEmpty()) {
+        int fd = ::open(devNode.toLatin1().constData(), O_RDWR);
+        if (fd >= 0) {
+            struct v4l2_control ctrl{};
+            ctrl.id = V4L2_CID_AUTO_WHITE_BALANCE;
+            if (::ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0) {
+                mode = (ctrl.value != 0) ? WhiteBalanceMode::Auto : WhiteBalanceMode::Manual;
+                rc = RM_RET_OK;
+            }
+            ctrl.id = V4L2_CID_WHITE_BALANCE_TEMPERATURE;
+            if (::ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0) {
+                tempKelvin = ctrl.value;
+                rc = RM_RET_OK;
+            }
+            ::close(fd);
+        }
     }
     return rc;
 }

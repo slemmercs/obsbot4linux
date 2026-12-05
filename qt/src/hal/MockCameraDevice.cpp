@@ -59,6 +59,10 @@ void MockCameraDevice::setDisconnectCallback(DisconnectCallback cb) {
     m_disconnectCb = std::move(cb);
 }
 
+void MockCameraDevice::setEventNotifyCallback(EventNotifyCallback cb) {
+    m_eventNotifyCb = std::move(cb);
+}
+
 void MockCameraDevice::enableStatusCallback(bool enable) {
     Q_UNUSED(enable);
 }
@@ -184,6 +188,26 @@ int MockCameraDevice::setFaceFocus(bool on) {
 int MockCameraDevice::setGestureControl(bool on) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_gesture = on;
+    return 0;
+}
+
+int MockCameraDevice::setGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_gesture = masterOn;
+    m_gestureTarget = targetSelect;
+    m_gestureZoom = zoomToggle;
+    m_gestureDynamicZoom = dynamicZoom;
+    m_gestureZoomFactor = zoomFactor;
+    return 0;
+}
+
+int MockCameraDevice::getGestureGranular(bool &masterOn, bool &targetSelect, bool &zoomToggle, bool &dynamicZoom, double &zoomFactor) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    masterOn = m_gesture;
+    targetSelect = m_gestureTarget;
+    zoomToggle = m_gestureZoom;
+    dynamicZoom = m_gestureDynamicZoom;
+    zoomFactor = m_gestureZoomFactor;
     return 0;
 }
 

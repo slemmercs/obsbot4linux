@@ -50,6 +50,7 @@ public slots:
     // Writes BOTH gesture config stores + full readback. lowTraffic gates the
     // experimental 15 s status cadence (opt-in setting — see setGestureFriendly).
     void cmdSetGesture(bool on, bool lowTraffic);
+    void cmdSetGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor, bool lowTraffic);
     void cmdSetHdr(bool on);                           // cameraSetWdrR
     // Auto-sleep timer (cameraSetSuspendTimeU; <=0 disables auto-sleep) and
     // mic-during-sleep (cameraSetMicrophoneDuringSleepU). The SDK category
@@ -154,9 +155,11 @@ private:
     // with respect to recognizer suppression.
     void statusPulse();
     void onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl = 0, int voiceLang = 1, int trackerSpeed = 1);
+    void onDevEventNotify(int eventType, uint32_t val, int len);
     void onDevChanged(const QString &sn, bool plugged);
 
     static void sdkStatusTrampoline(void *param, const void *data);
+    static void sdkDevEventTrampoline(void *param, int32_t event_type, const void *result, int32_t len);
 
     Obsbot::DeviceLifecycle m_lifecycle{Obsbot::DeviceLifecycle::Disconnected};
     uint64_t m_lifecycleGen{0};

@@ -23,6 +23,7 @@ public:
 
     void setStatusCallback(StatusCallback cb) override;
     void setDisconnectCallback(DisconnectCallback cb) override;
+    void setEventNotifyCallback(EventNotifyCallback cb) override;
     void enableStatusCallback(bool enable) override;
 
     int wake() override;
@@ -48,6 +49,8 @@ public:
     int setTrackSpeed(int speedType) override;
     int setFaceFocus(bool on) override;
     int setGestureControl(bool on) override;
+    int setGestureGranular(bool masterOn, bool targetSelect, bool zoomToggle, bool dynamicZoom, double zoomFactor) override;
+    int getGestureGranular(bool &masterOn, bool &targetSelect, bool &zoomToggle, bool &dynamicZoom, double &zoomFactor) override;
 
     int setVoiceControlState(int cmd, int state) override;
     int setVoiceControlLanguage(int lang) override;
@@ -81,12 +84,14 @@ public:
 
 private:
     static void sdkStatusTrampoline(void *param, const void *data);
+    static void sdkDevEventTrampoline(void *param, int32_t event_type, const void *result, int32_t len);
 
     std::shared_ptr<Device> m_dev;
     DeviceIdentity m_identity;
     DeviceProfile m_profile;
     StatusCallback m_statusCb;
     DisconnectCallback m_disconnectCb;
+    EventNotifyCallback m_eventNotifyCb;
 
     RunStatus m_lastStatus = RunStatus::Unknown;
     int m_lastAiMode = 0;

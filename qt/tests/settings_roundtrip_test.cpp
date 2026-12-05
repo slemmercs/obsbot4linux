@@ -31,6 +31,12 @@ int main(int argc, char **argv) {
     CHECK(def.wbMode == 0);
     CHECK(def.wbTemp == 5000);
     CHECK(def.antiFlicker == 3);
+    CHECK(def.gesture == false);
+    CHECK(def.gestureTarget == true);
+    CHECK(def.gestureZoom == true);
+    CHECK(def.gestureDynamicZoom == false);
+    CHECK(def.gestureZoomFactor == 2.0);
+    CHECK(def.gestureLowTraffic == false);
     CHECK(def.ledEnabled == true);
     CHECK(def.ledBrightness == 2);
     CHECK(def.audioMode == 0);
@@ -48,6 +54,12 @@ int main(int argc, char **argv) {
     s.wbMode = 1;
     s.wbTemp = 4200;
     s.antiFlicker = 1;
+    s.gesture = true;
+    s.gestureTarget = false;
+    s.gestureZoom = true;
+    s.gestureDynamicZoom = true;
+    s.gestureZoomFactor = 1.8;
+    s.gestureLowTraffic = true;
     s.trackFraming = 2;
     s.autoSleepIdx = 3;
     s.micSleepIdx = 2;
@@ -81,6 +93,12 @@ int main(int argc, char **argv) {
     CHECK(r.wbTemp == 4200);
     CHECK(r.trackFraming == 2);
     CHECK(r.antiFlicker == 1);
+    CHECK(r.gesture == true);
+    CHECK(r.gestureTarget == false);
+    CHECK(r.gestureZoom == true);
+    CHECK(r.gestureDynamicZoom == true);
+    CHECK(std::abs(r.gestureZoomFactor - 1.8) < 0.001);
+    CHECK(r.gestureLowTraffic == true);
     CHECK(r.autoSleepIdx == 3);
     CHECK(r.micSleepIdx == 2);
     CHECK(r.ledEnabled == false);

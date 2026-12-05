@@ -40,41 +40,19 @@ public:
                                   QObject *parent = nullptr);
 
     int brightness() const { return m_brightness; }
-    void setBrightness(int v);
-
     int contrast() const { return m_contrast; }
-    void setContrast(int v);
-
     int saturation() const { return m_saturation; }
-    void setSaturation(int v);
-
     int sharpness() const { return m_sharpness; }
-    void setSharpness(int v);
-
     int wbMode() const { return m_wbMode; }
-    void setWbMode(int m);
-
     int wbTemp() const { return m_wbTemp; }
-    void setWbTemp(int t);
-
     bool hdrOn() const { return m_hdrOn; }
-    void setHdr(bool on);
-
     bool hdrSupported() const { return m_hdrSupported; }
     bool autoExposure() const { return m_autoExposure; }
-    void setAutoExposure(bool a);
-
     int exposureValue() const { return m_exposureValue; }
-    void setExposureValue(int val);
-
     int exposureMin() const { return 10; }
     int exposureMax() const { return 42; }
-
     bool faceAe() const { return m_faceAe; }
-    void setFaceAe(bool on);
-
     int antiFlicker() const { return m_antiFlicker; }
-    void setAntiFlicker(int mode);
 
     bool supportsImageTuning() const;
     bool supportsWhiteBalance() const;
@@ -84,6 +62,17 @@ public:
     bool supportsAntiFlicker() const;
 
 public slots:
+    void setBrightness(int v);
+    void setContrast(int v);
+    void setSaturation(int v);
+    void setSharpness(int v);
+    void setWbMode(int m);
+    void setWbTemp(int t);
+    void setHdr(bool on);
+    void setAutoExposure(bool a);
+    void setExposureValue(int val);
+    void setFaceAe(bool on);
+    void setAntiFlicker(int mode);
     void setImageParam(const QString &param, int value);
     void setWhiteBalance(int mode, int tempK);
     void setExposure(bool autoEnabled, int shutterTime);

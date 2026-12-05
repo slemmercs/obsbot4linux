@@ -69,6 +69,10 @@ struct AppSettings {
     int  trackZone   = 0;     // 0=Auto,1=Center,2=Left,3=Right
     int  sensitivity = 50;
     bool gesture = false;
+    bool gestureTarget = true;
+    bool gestureZoom = true;
+    bool gestureDynamicZoom = false;
+    double gestureZoomFactor = 2.0;
     // Experimental: apply the low-traffic status cadence while gesture is on
     // (the camera's recognizer is suppressed by frequent status polling; this
     // stays OPT-IN so normal behavior is unchanged and both ways can be A/B
