@@ -713,6 +713,7 @@ void CameraController::onStatusUpdate(int runState, int aiModeRaw, double zoom, 
     if (!m_aiPending && aiModeRaw != kAiSwitching) {
         const bool was = m_aiTracking;
         m_aiTracking = (aiModeRaw > kAiNone);
+        m_targetTracking = m_aiTracking;
         // Device-side disengage right after we enabled tracking: the Tiny 3
         // accepts AI-Track ON (rc=0) but silently drops back to None when it
         // can't lock onto a person. Without this hint the chip just flips off

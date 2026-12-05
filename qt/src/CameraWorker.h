@@ -128,12 +128,16 @@ private:
     // with respect to recognizer suppression.
     void statusPulse();
     void onSdkStatus(int runStatus, int aiMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec);
+    void onDevEventNotify(int32_t event, int32_t ext1);
     void onDevChanged(const QString &sn, bool plugged);
 
     static void sdkStatusTrampoline(void *param, const void *data);
+    static void sdkDevEventTrampoline(void *param, int32_t event_type, const void *result, int32_t len);
 
     std::shared_ptr<Device> m_dev;
     QString m_sn;
+    int m_runStatus = 0;
+    float m_lastZoom = 1.0f;
     QTimer *m_pollTimer = nullptr;
     int m_pollElapsedMs = 0;
     int m_pollTimeoutMs = 6000;
