@@ -544,45 +544,53 @@ int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDe
     info.name_len = qMin(static_cast<int>(utf8Name.size()), 63);
     qstrncpy(info.name, utf8Name.constData(), sizeof(info.name));
 
+    // For Tiny 3 / Tiny 3 Lite, presets_flag must be false because Tiny 3 firmware
+    // does not support the legacy 40-byte PresetsAction structure (calling it trips motor watchdog fault).
     int rc = m_dev->aiAddGimbalPresetR(&info);
     if (rc != RM_RET_OK) {
-        rc = m_dev->aiUpdGimbalPresetR(&info, true);
+        rc = m_dev->aiUpdGimbalPresetR(&info, false);
     }
+    qDebug("[bridge] saveHardwarePreset(index=%d, pitch=%.2f, yaw=%.2f, zoom=%.2f, name='%s') -> rc=%d",
+           index, pitchDeg, yawDeg, zoomRatio, qPrintable(name), rc);
 
-    Device::PresetsAction act;
-    act.ai_track_type = aiTrack ? 11 : -1;
-    act.ai_track_mode = -1;
-    act.auto_focus = -1;
-    act.auto_focus_priority = -1;
-    act.manual_focus_val = -1;
-    act.auto_exposure = -1;
-    act.auto_exposure_priority = -1;
-    act.ev_compensation = -128;
-    act.manual_shutter = -1;
-    act.manual_iso = -1;
-    act.wb_type = -1;
-    act.wb_manual_color_temp = -1;
-    act.background[0] = 0;
-    act.background[1] = 0;
-    act.background[2] = 0;
-    act.background[3] = 0;
-    act.contrast = -1;
-    act.saturation = -1;
-    act.sharpness = -1;
-    act.hue = -1;
-    act.auto_frame = aiTrack ? static_cast<int8_t>(framing + 1) : 0;
-    act.ai_mode = -1;
-    act.manual_adjust_mode = -1;
-    act.red_gain = -1;
-    act.blue_gain = -1;
-    act.bax = -1;
-    act.gmy = -1;
-    act.iso_down = 0;
-    act.iso_up = 0;
-    std::memset(act.rvd, 0, sizeof(act.rvd));
+    const bool isTiny3 = (m_identity.rawEnumId == 18 || m_identity.rawEnumId == 19 ||
+                          m_dev->productType() == ObsbotProdTiny3 || m_dev->productType() == ObsbotProdTiny3Lite);
+    if (!isTiny3) {
+        Device::PresetsAction act;
+        act.ai_track_type = aiTrack ? 0 : -1;
+        act.ai_track_mode = -1;
+        act.auto_focus = -1;
+        act.auto_focus_priority = -1;
+        act.manual_focus_val = -1;
+        act.auto_exposure = -1;
+        act.auto_exposure_priority = -1;
+        act.ev_compensation = -128;
+        act.manual_shutter = -1;
+        act.manual_iso = -1;
+        act.wb_type = -1;
+        act.wb_manual_color_temp = -1;
+        act.background[0] = 0;
+        act.background[1] = 0;
+        act.background[2] = 0;
+        act.background[3] = 0;
+        act.contrast = -1;
+        act.saturation = -1;
+        act.sharpness = -1;
+        act.hue = -1;
+        act.auto_frame = aiTrack ? static_cast<int8_t>(framing + 1) : 0;
+        act.ai_mode = -1;
+        act.manual_adjust_mode = -1;
+        act.red_gain = -1;
+        act.blue_gain = -1;
+        act.bax = -1;
+        act.gmy = -1;
+        act.iso_down = 0;
+        act.iso_up = 0;
+        std::memset(act.rvd, 0, sizeof(act.rvd));
 
-    const int actRc = m_dev->aiSetPresetsActionR(act, index);
-    qDebug("[bridge] aiSetPresetsActionR(preset=%d, aiTrack=%d, framing=%d) -> rc=%d", index + 1, aiTrack ? 1 : 0, framing, actRc);
+        const int actRc = m_dev->aiSetPresetsActionR(act, index);
+        qDebug("[bridge] aiSetPresetsActionR(preset=%d, aiTrack=%d, framing=%d) -> rc=%d", index + 1, aiTrack ? 1 : 0, framing, actRc);
+    }
     return rc;
 }
 
@@ -613,10 +621,14 @@ int ObsbotSdkBridge::getHardwarePresets(std::array<CameraPreset, 3> &presets) {
                 presets[id].zoomRatio = info.zoom;
                 presets[id].name = QString::fromUtf8(info.name, info.name_len);
 
-                Device::PresetsAction act{};
-                if (m_dev->aiGetPresetsActionR(act, id) == RM_RET_OK) {
-                    presets[id].aiTrack = (act.ai_track_type == 11 || (act.ai_track_type >= 0 && act.auto_frame > 0));
-                    presets[id].framing = (act.auto_frame >= 1 && act.auto_frame <= 3) ? (act.auto_frame - 1) : 0;
+                const bool isTiny3 = (m_identity.rawEnumId == 18 || m_identity.rawEnumId == 19 ||
+                                      m_dev->productType() == ObsbotProdTiny3 || m_dev->productType() == ObsbotProdTiny3Lite);
+                if (!isTiny3) {
+                    Device::PresetsAction act{};
+                    if (m_dev->aiGetPresetsActionR(act, id) == RM_RET_OK) {
+                        presets[id].aiTrack = (act.ai_track_type == 11 || (act.ai_track_type >= 0 && act.auto_frame > 0));
+                        presets[id].framing = (act.auto_frame >= 1 && act.auto_frame <= 3) ? (act.auto_frame - 1) : 0;
+                    }
                 }
             }
         }
