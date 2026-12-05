@@ -42,17 +42,11 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
 
     connect(m_worker, &CameraWorker::hardwarePresetsRead, m_presetService, &Obsbot::PresetService::syncFromHardware);
     connect(m_presetVM, &Obsbot::PresetViewModel::presetRecalled, this,
-            [this](int /*index*/, int fov, bool aiTrack, int framing) {
+            [this](int /*index*/, int fov, bool /*aiTrack*/, int /*framing*/) {
         if (fov >= 0 && fov <= 2 && fov != m_ptzVM->fovIndex()) {
             m_ptzVM->setFovIndex(fov);
             m_settings.fovIndex = fov;
             persist();
-        }
-        if (m_trackingVM) {
-            m_trackingVM->setAiTracking(aiTrack);
-            if (aiTrack) {
-                m_trackingVM->setFramingIndex(framing);
-            }
         }
     });
 

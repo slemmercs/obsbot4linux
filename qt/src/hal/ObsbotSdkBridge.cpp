@@ -177,12 +177,15 @@ int ObsbotSdkBridge::gimbalSpeedCtrl(double pitchSpeedDegPerSec, double yawSpeed
 int ObsbotSdkBridge::gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDeg,
                                   double rollSpeed, double pitchSpeed, double yawSpeed) {
     if (!m_dev) return -1;
+    const float sRoll = (rollSpeed > 0.0) ? static_cast<float>(rollSpeed) : 30.0f;
+    const float sPitch = (pitchSpeed > 0.0) ? static_cast<float>(pitchSpeed) : 30.0f;
+    const float sYaw = (yawSpeed > 0.0) ? static_cast<float>(yawSpeed) : 30.0f;
     return m_dev->gimbalSetSpeedPositionR(static_cast<float>(rollDeg),
                                           static_cast<float>(pitchDeg),
                                           static_cast<float>(yawDeg),
-                                          static_cast<float>(rollSpeed),
-                                          static_cast<float>(pitchSpeed),
-                                          static_cast<float>(yawSpeed));
+                                          sRoll,
+                                          sPitch,
+                                          sYaw);
 }
 
 int ObsbotSdkBridge::gimbalStop() {
@@ -243,6 +246,7 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
             m_dev->aiSetAiAutoZoomR(false);
             m_dev->aiSetTargetZoomTypeR(Device::DevTargetZoomTypeNormal);
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
+            m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
             qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetEnabledR(false), workMode rc=%d", rc_mode);
             return rc_mode;
         } else if (mode == AiTrackingMode::Group) {
