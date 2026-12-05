@@ -51,8 +51,15 @@ ObsbotSdkBridge::~ObsbotSdkBridge() {
 void ObsbotSdkBridge::setDevice(std::shared_ptr<Device> dev) {
     m_dev = std::move(dev);
     updateIdentityAndProfile();
-    if (m_dev && m_eventNotifyCb) {
-        m_dev->setDevEventNotifyCallbackFunc(&ObsbotSdkBridge::sdkDevEventTrampoline, this);
+    if (m_dev) {
+        if (m_statusCb) {
+            m_dev->setDevStatusCallbackFunc(&ObsbotSdkBridge::sdkStatusTrampoline, this);
+            m_dev->enableDevStatusCallback(true);
+        }
+        if (m_eventNotifyCb) {
+            m_dev->setDevEventNotifyCallbackFunc(&ObsbotSdkBridge::sdkDevEventTrampoline, this);
+            m_dev->enableDevStatusCallback(true);
+        }
     }
 }
 
@@ -111,6 +118,7 @@ void ObsbotSdkBridge::setEventNotifyCallback(EventNotifyCallback cb) {
     m_eventNotifyCb = std::move(cb);
     if (m_dev && m_eventNotifyCb) {
         m_dev->setDevEventNotifyCallbackFunc(&ObsbotSdkBridge::sdkDevEventTrampoline, this);
+        m_dev->enableDevStatusCallback(true);
     }
 }
 
@@ -143,10 +151,22 @@ void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     const ObsbotProductType pType = self->m_dev ? self->m_dev->productType() : ObsbotProdTiny;
     const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
     if (isTiny3) {
-        // On Tiny 3 / Tiny 3 Lite, the firmware does not populate tiny.ai_mode or tiny.ai_sub_mode
-        // in the legacy UVC status block push. We maintain commanded tracking state locally.
-        telem.rawAiMode = self->m_lastAiMode;
-        telem.rawAiSubMode = self->m_lastAiSubMode;
+        Device::AiStatus aiSt{};
+        if (self->m_dev && self->m_dev->aiGetAiStatusR(&aiSt) == 0) {
+            const int mainMode = static_cast<int>(aiSt.ai_main_mode);
+            telem.rawAiMode = (mainMode == static_cast<int>(Device::AiMainModeTypeTrack)) ? 2 :
+                              (mainMode == static_cast<int>(Device::AiMainModeTypeGroup)) ? 1 : 0;
+            if (telem.rawAiMode > 0 && aiSt.ai_track_sub_mode > 0) {
+                telem.rawAiSubMode = static_cast<int>(aiSt.ai_track_sub_mode);
+            } else {
+                telem.rawAiSubMode = self->m_lastAiSubMode;
+            }
+            self->m_lastAiMode = telem.rawAiMode;
+            self->m_lastAiSubMode = telem.rawAiSubMode;
+        } else {
+            telem.rawAiMode = self->m_lastAiMode;
+            telem.rawAiSubMode = self->m_lastAiSubMode;
+        }
     } else {
         telem.rawAiMode = st->tiny.ai_mode;
         telem.rawAiSubMode = st->tiny.ai_sub_mode;
@@ -363,6 +383,19 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
 
 int ObsbotSdkBridge::getAiMode(int &mode, int &subMode) {
     if (!m_dev) return -1;
+    const ObsbotProductType pType = m_dev->productType();
+    const bool isTiny3 = (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite);
+    if (isTiny3) {
+        Device::AiStatus aiSt{};
+        if (m_dev->aiGetAiStatusR(&aiSt) == 0) {
+            const int mainMode = static_cast<int>(aiSt.ai_main_mode);
+            m_lastAiMode = (mainMode == static_cast<int>(Device::AiMainModeTypeTrack)) ? 2 :
+                           (mainMode == static_cast<int>(Device::AiMainModeTypeGroup)) ? 1 : 0;
+            if (m_lastAiMode > 0 && aiSt.ai_track_sub_mode > 0) {
+                m_lastAiSubMode = static_cast<int>(aiSt.ai_track_sub_mode);
+            }
+        }
+    }
     mode = m_lastAiMode;
     subMode = m_lastAiSubMode;
     return 0;

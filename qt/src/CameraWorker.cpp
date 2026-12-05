@@ -255,11 +255,20 @@ void CameraWorker::sdkDevEventTrampoline(void *param, int32_t event_type, const 
 void CameraWorker::onDevEventNotify(int eventType, uint32_t val, int len) {
     if (m_shuttingDown || !m_cameraDevice) return;
     emit logLine("info", QStringLiteral("device push event: type=%1 val=%2 len=%3").arg(eventType).arg(val).arg(len));
-    // Event 1017 (0x3f9) or 20 (0x14): Target tracking state toggle (palm gesture)
-    if (eventType == 1017 || eventType == 20) {
-        const bool active = (val != 0);
+    // Target tracking state change events:
+    // 2007 (0x7d7, kEvtInfoTargetLoss): target loss or target state changed
+    // 1017 (0x3f9): target selection toggled
+    // 20 (0x14) / 45 (0x2d): raw Remo event codes
+    if (eventType == 2007 || eventType == 1017 || eventType == 20 || eventType == 45) {
+        int mode = 0, sub = 0;
+        m_cameraDevice->getAiMode(mode, sub);
+        bool active = (mode > 0);
+        if (val == 1) active = true;
+        else if (val == 0 || val == 2) active = false;
+
         m_aiTracking = active;
-        m_latestTelemetry.rawAiMode = active ? m_lastAiOnMode : Device::AiWorkModeNone;
+        m_latestTelemetry.rawAiMode = active ? (mode > 0 ? mode : m_lastAiOnMode) : Device::AiWorkModeNone;
+        if (sub > 0) m_latestTelemetry.rawAiSubMode = sub;
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
         Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
         emit statusUpdate(
@@ -269,16 +278,15 @@ void CameraWorker::onDevEventNotify(int eventType, uint32_t val, int len) {
             m_latestTelemetry.zoomRatio,
             true
         );
-        emit logLine("ok", QStringLiteral("gesture tracking target: %1").arg(active ? "active (locked)" : "inactive (unlocked)"));
+        emit logLine("ok", QStringLiteral("gesture tracking target: %1 (event %2, val %3)").arg(active ? "active (locked)" : "inactive (unlocked)").arg(eventType).arg(val));
     }
 }
 
 void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int faceFocus, int hdr, int hdrSupport, int fps, int sleepMicro, int autoSleepSec, int voiceCtrl, int voiceLang, int trackerSpeed) {
     if (m_shuttingDown || !m_cameraDevice) return;
-    // Gesture-friendly cadence: this push is the duty cycle's one shot — close
-    // the window again so the control channel goes quiet for the recognizer.
+    // In low-traffic mode, keep the SDK status callback active so active_flag_=1 in libdev
+    // and device push events are always received.
     if (m_gestureFriendly) {
-        m_cameraDevice->enableStatusCallback(false);
         m_awaitingDutyPush = false;
     }
     if (m_quiet) return;   // gesture diagnostic: no reads, no signals, no traffic
@@ -288,10 +296,16 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     const bool isTiny3 = (m_cameraDevice && (m_cameraDevice->identity().rawEnumId == 18 || m_cameraDevice->identity().rawEnumId == 19));
 
     if (isTiny3) {
-        // Tiny 3 firmware does not populate tiny.ai_mode in the legacy UVC status block push.
-        // We preserve the commanded tracking state.
-        aiMode = m_aiTracking ? m_lastAiOnMode : Device::AiWorkModeNone;
-        aiSubMode = m_latestTelemetry.rawAiSubMode;
+        int mode = 0, sub = 0;
+        if (m_cameraDevice->getAiMode(mode, sub) == 0) {
+            aiMode = mode;
+            if (sub > 0) aiSubMode = sub;
+            else aiSubMode = m_latestTelemetry.rawAiSubMode;
+            m_aiTracking = (mode > 0);
+        } else {
+            aiMode = m_aiTracking ? m_lastAiOnMode : Device::AiWorkModeNone;
+            aiSubMode = m_latestTelemetry.rawAiSubMode;
+        }
     } else {
         // Stale-push suppression during grace windows for legacy Tiny devices.
         if (aiMode > Device::AiWorkModeNone
@@ -1196,7 +1210,6 @@ void CameraWorker::cmdGimbalStop() {
 void CameraWorker::statusPulse() {
     if (m_gestureFriendly && m_cameraDevice && !m_quiet && !m_shuttingDown) {
         m_awaitingDutyPush = true;
-        m_cameraDevice->enableStatusCallback(true);   // onSdkStatus closes the window
     }
 }
 
@@ -1204,18 +1217,13 @@ void CameraWorker::setGestureFriendly(bool on) {
     if (on == m_gestureFriendly) return;
     m_gestureFriendly = on;
     if (on) {
-        // Close the always-on push now; the duty timer reopens it briefly every
-        // kStatusDutyMs (and any user command still refreshes state as usual).
-        if (m_cameraDevice && !m_quiet) m_cameraDevice->enableStatusCallback(false);
         m_statusDutyTimer->start();
         emit logLine("sys", QStringLiteral(
-            "gesture low-traffic mode ACTIVE — status refresh slowed to one per %1 s "
-            "(the normal polling suppresses the camera's gesture recognizer)")
+            "gesture low-traffic mode ACTIVE — status refresh slowed to one per %1 s")
                                 .arg(kStatusDutyMs / 1000));
     } else {
         m_statusDutyTimer->stop();
         m_awaitingDutyPush = false;
-        if (m_cameraDevice && !m_quiet) m_cameraDevice->enableStatusCallback(true);
         emit logLine("sys", QStringLiteral("status refresh back to normal cadence"));
     }
 }
@@ -1225,16 +1233,11 @@ void CameraWorker::cmdQuietMode(int seconds) {
     if (!requireDevice(a)) return;
     if (m_quiet) { emit logLine("warn", QStringLiteral("quiet test already running")); return; }
     m_quiet = true;
-    m_cameraDevice->enableStatusCallback(false);   // stop the push; onSdkStatus also gates
     emit logLine("cmd", QStringLiteral(
-        "quiet test: ALL periodic SDK traffic paused for %1 s — try palm gestures NOW "
-        "(status/zoom display will freeze meanwhile)").arg(seconds));
+        "quiet test: periodic UI status updates paused for %1 s — try palm gestures NOW "
+        "(status display will freeze meanwhile)").arg(seconds));
     QTimer::singleShot(seconds * 1000, this, [this]() {
         m_quiet = false;
-        // Resume to the cadence that matches the current mode: gesture-friendly
-        // stays quiet (its duty timer reopens the window), normal re-enables.
-        if (!m_shuttingDown && m_cameraDevice && !m_gestureFriendly)
-            m_cameraDevice->enableStatusCallback(true);
         emit logLine("sys", QStringLiteral("quiet test: over — status traffic resumed"));
     });
 }
