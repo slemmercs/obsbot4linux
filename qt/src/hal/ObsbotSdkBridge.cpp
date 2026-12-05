@@ -245,12 +245,24 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
     const ObsbotProductType pType = m_dev->productType();
     if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
         if (mode == AiTrackingMode::None) {
+            // Release active target selection to return LED to standby (Green)
+            const int rc_del = m_dev->aiDelSelectedTargetR();
+            Device::DevTargetSelection delSel{};
+            delSel.selection_type = Device::DevTargetSelectionTypeDelete;
+            delSel.class_type = Device::DevTargetClassTypeIgnored;
+            delSel.zoom_type = Device::DevTargetZoomTypeIgnored;
+            delSel.view_type = Device::DevTargetViewTypeIgnored;
+            m_dev->aiSetSelectedTargetR(delSel);
+
+            // Reset vertical framing offset
+            m_dev->aiSetVerticalOffset(0.0f);
+
             // Tiny 3 native disable tracking: invoke native Remo aiSetWorkModeR.
             // Do NOT call legacy cameraSetAiModeU or legacy aiSetEnabledR/aiSetTargetSelectR
             // which disrupts Tiny 3 NPU communications and triggers watchdog red error state.
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
             m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
-            qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetWorkModeR(Normal) rc=%d", rc_mode);
+            qDebug("[bridge] Tiny3 setAiMode(None) -> aiDelSelectedTargetR rc=%d, aiSetWorkModeR(Normal) rc=%d", rc_del, rc_mode);
             return rc_mode;
         } else if (mode == AiTrackingMode::Group) {
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeGroup, Device::AiTrackSubModeTypeHumanNormal);
@@ -268,12 +280,38 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
             }
 
             // Tiny 3 native tracking control via Remo protocol:
-            // aiSetWorkModeR(AiMainModeTypeTrack, s) activates single-person tracking with
+            // 1. aiSetWorkModeR(AiMainModeTypeTrack, s) activates single-person tracking with
             // the specified framing target (FullBody / HalfBody / CloseUp).
-            // Do NOT call legacy aiSetAiAutoZoomR, aiSetTargetZoomTypeR, or aiSetTargetSelectR.
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
-            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d) -> aiSetWorkModeR(Track) rc=%d",
-                   effectiveSub, static_cast<int>(s), rc_mode);
+
+            // 2. Target selection: acquire and lock target to turn the camera status LED from
+            // Green (standby / no target selected) to Blue (tracking active / target locked).
+            int rc_target = m_dev->aiSetSelectCentralTarget(Device::AiTargetPerson);
+            if (rc_target != 0) {
+                rc_target = m_dev->aiSetSelectBiggestTarget(Device::AiTargetPerson);
+            }
+
+            // 3. Dispatch unified Remo v3 target selection
+            Device::DevTargetSelection sel{};
+            sel.selection_type = Device::DevTargetSelectionTypeCenter;
+            sel.class_type = Device::DevTargetClassTypeHuman;
+            sel.zoom_type = Device::DevTargetZoomTypeIgnored;
+            sel.view_type = (effectiveSub == 2) ? Device::DevTargetViewTypeClassUp :
+                            (effectiveSub == 1) ? Device::DevTargetViewTypeHalfBody :
+                                                  Device::DevTargetViewTypeFullBody;
+            const int rc_sel = m_dev->aiSetSelectedTargetR(sel);
+
+            // 4. Close-Up vertical framing adjustment:
+            // When Close-Up framing is active, adjust vertical offset upward so the camera
+            // frames the head/face in the center rather than the chest.
+            if (effectiveSub == 2) {
+                m_dev->aiSetVerticalOffset(0.18f);
+            } else {
+                m_dev->aiSetVerticalOffset(0.0f);
+            }
+
+            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d) -> aiSetWorkModeR rc=%d, target rc=%d, sel rc=%d",
+                   effectiveSub, static_cast<int>(s), rc_mode, rc_target, rc_sel);
             return rc_mode;
         }
     }
