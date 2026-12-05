@@ -245,50 +245,36 @@ int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
     const ObsbotProductType pType = m_dev->productType();
     if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
         if (mode == AiTrackingMode::None) {
-            // Tiny 3 native disable tracking: do NOT call cameraSetAiModeU (legacy Tiny 2 UVC command
-            // which disrupts Tiny 3 NPU communications and triggers watchdog red error state).
-            m_dev->aiSetEnabledR(false);
-            m_dev->aiSetTargetSelectR(false);
-            m_dev->aiSetAiAutoZoomR(false);
-            m_dev->aiSetTargetZoomTypeR(Device::DevTargetZoomTypeNormal);
+            // Tiny 3 native disable tracking: invoke native Remo aiSetWorkModeR.
+            // Do NOT call legacy cameraSetAiModeU or legacy aiSetEnabledR/aiSetTargetSelectR
+            // which disrupts Tiny 3 NPU communications and triggers watchdog red error state.
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
             m_dev->gimbalSpeedCtrlR(0.0, 0.0, 0.0);
-            qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetEnabledR(false), workMode rc=%d", rc_mode);
+            qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetWorkModeR(Normal) rc=%d", rc_mode);
             return rc_mode;
         } else if (mode == AiTrackingMode::Group) {
-            m_dev->aiSetEnabledR(true);
-            m_dev->aiSetAiAutoZoomR(true);
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeGroup, Device::AiTrackSubModeTypeHumanNormal);
-            m_dev->aiSetTargetSelectR(true);
-            qDebug("[bridge] Tiny3 setAiMode(Group) -> workMode rc=%d", rc_mode);
+            qDebug("[bridge] Tiny3 setAiMode(Group) -> aiSetWorkModeR(Group) rc=%d", rc_mode);
             return rc_mode;
         } else {
-            m_dev->aiSetEnabledR(true);
             Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanFullBody;
-            Device::DevTargetZoomType zType = Device::DevTargetZoomTypeFullBody;
             const int effectiveSub = (subMode >= 0) ? subMode : m_lastAiSubMode;
             if (effectiveSub == 1) {
                 s = Device::AiTrackSubModeTypeHumanHalfBody;
-                zType = Device::DevTargetZoomTypeHalfBody;
             } else if (effectiveSub == 2) {
                 s = Device::AiTrackSubModeTypeHumanCloseUp;
-                zType = Device::DevTargetZoomTypeCloseUp;
             } else {
                 s = Device::AiTrackSubModeTypeHumanFullBody;
-                zType = Device::DevTargetZoomTypeFullBody;
             }
 
             // Tiny 3 native tracking control via Remo protocol:
-            // 1. aiSetWorkModeR sets NPU target tracking sub-mode (Full/Half/CloseUp)
-            // 2. aiSetAiAutoZoomR & aiSetTargetZoomTypeR activate and configure the auto-zoom framing engine
-            // 3. aiSetTargetSelectR triggers target selection
+            // aiSetWorkModeR(AiMainModeTypeTrack, s) activates single-person tracking with
+            // the specified framing target (FullBody / HalfBody / CloseUp).
+            // Do NOT call legacy aiSetAiAutoZoomR, aiSetTargetZoomTypeR, or aiSetTargetSelectR.
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
-            const int rc_zoom_en = m_dev->aiSetAiAutoZoomR(true);
-            const int rc_zoom_type = m_dev->aiSetTargetZoomTypeR(zType);
-            const int rc_sel = m_dev->aiSetTargetSelectR(true);
-            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d, zoomType=%d) -> workMode rc=%d autoZoom rc=%d targetZoom rc=%d targetSelect rc=%d",
-                   effectiveSub, static_cast<int>(s), static_cast<int>(zType), rc_mode, rc_zoom_en, rc_zoom_type, rc_sel);
-            return (rc_mode == RM_RET_OK || rc_zoom_type == RM_RET_OK || rc_sel == RM_RET_OK) ? RM_RET_OK : rc_mode;
+            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d) -> aiSetWorkModeR(Track) rc=%d",
+                   effectiveSub, static_cast<int>(s), rc_mode);
+            return rc_mode;
         }
     }
     const int rc_legacy = m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);

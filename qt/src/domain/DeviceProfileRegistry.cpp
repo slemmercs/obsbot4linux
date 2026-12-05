@@ -48,9 +48,47 @@ DeviceProfile DeviceProfileRegistry::tiny3Profile() {
 }
 
 DeviceProfile DeviceProfileRegistry::tiny3LiteProfile() {
-    DeviceProfile p = tiny3Profile();
+    DeviceProfile p;
+    p.family = ProductFamily::TinySeries;
     p.modelName = QStringLiteral("Tiny 3 Lite");
     p.rawEnumId = 19;
+
+    p.supportsGimbal = true;
+    p.supportsPanTilt = true;
+    p.supportsZoom = true;
+    p.supportsFov = true;
+
+    p.supportsAiTracking = true;
+    p.supportsFramingTargets = true;
+    p.supportsTrackSpeed = true;
+    p.supportsFaceAutofocus = true;
+    p.supportsGestureControl = true;
+    p.supportsVoiceControl = true;
+    p.supportsGroupTracking = false; // Tiny 3 Lite focuses on single-person tracking
+    p.supportsSpeechMode = false;
+
+    p.supportsImageTuning = true;
+    p.supportsWhiteBalance = true;
+    p.supportsManualWbTemp = true;
+    p.supportsExposure = true;
+    p.supportsFaceAe = true;
+    p.supportsExposureCompensation = false;
+    p.supportsHdr = false;
+    p.supportsAntiFlicker = true;
+
+    p.supportsSleepState = true;
+    p.supportsAutoSleep = true;
+    p.supportsMicDuringSleep = true;
+    p.supportsLedControl = true;
+    p.supportsLedBrightness = true;
+    p.supportsAudioBeamforming = true;
+
+    p.panRangeDeg = {-130.0, 130.0, 1.0, 0.0};
+    p.tiltRangeDeg = {-60.0, 32.0, 1.0, 0.0};
+    p.zoomRange = {1.0, 2.0, 0.1, 1.0};
+    p.wbTempRange = {2800.0, 7500.0, 50.0, 5000.0};
+    p.exposureRange = {10.0, 42.0, 1.0, 33.0};
+    p.maxHardwarePresets = 3;
     return p;
 }
 

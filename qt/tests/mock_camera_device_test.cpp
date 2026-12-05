@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.profile().supportsExposure == true);
     CHECK(tiny3Lite.profile().supportsFaceAe == true);
     CHECK(tiny3Lite.profile().supportsTrackSpeed == true);
-    CHECK(tiny3Lite.profile().supportsGroupTracking == true);
+    CHECK(tiny3Lite.profile().supportsGroupTracking == false);
     CHECK(tiny3Lite.profile().supportsSpeechMode == false);
 
     // 2. Meet Series Mock initialization & fixed-mount validation

@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
 
     // 2. Capability checks
     CHECK(vm.supportsAiTracking() == true);
-    CHECK(vm.supportsGroupTracking() == true);
+    CHECK(vm.supportsGroupTracking() == false);
     CHECK(vm.supportsGesture() == true);
     CHECK(vm.groupTracking() == false);
 
