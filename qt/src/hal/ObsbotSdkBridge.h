@@ -63,8 +63,12 @@ public:
     int setHdr(bool on) override;
     int getHdr(bool &on) override;
 
-    int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0, const QString &name = QString()) override;
+    int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0,
+                           const QString &name = QString(), bool aiTrack = false, int framing = 0) override;
     int recallHardwarePreset(int index) override;
+    int deleteHardwarePreset(int index) override;
+    int getHardwarePresets(std::array<CameraPreset, 3> &presets) override;
+    int resetToFactoryDefaults() override;
 
 private:
     static void sdkStatusTrampoline(void *param, const void *data);
@@ -77,7 +81,7 @@ private:
 
     RunStatus m_lastStatus = RunStatus::Unknown;
     int m_lastAiMode = 0;
-    int m_lastAiSubMode = 0;
+    int m_lastAiSubMode = 1;
 
     void updateIdentityAndProfile();
 };

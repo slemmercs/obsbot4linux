@@ -162,6 +162,9 @@ void TrackingViewModel::applyTrackSpeedStatus(int speed) {
 }
 
 void TrackingViewModel::setAiMode(int mode) {
+    if (m_aiMode == 6) {
+        return;
+    }
     if (m_aiMode != mode) {
         if (m_reconciler) {
             m_reconciler->stageIntent(ControlKey::AiTrackingMode, mode, std::chrono::milliseconds(500), std::chrono::milliseconds(4000));
@@ -182,6 +185,9 @@ void TrackingViewModel::setAiMode(int mode) {
 }
 
 void TrackingViewModel::setFramingIndex(int idx) {
+    if (m_aiMode == 6) {
+        return;
+    }
     bool indexChanged = (m_framingIndex != idx);
     m_framingIndex = idx;
     if (indexChanged) {
@@ -189,14 +195,19 @@ void TrackingViewModel::setFramingIndex(int idx) {
     }
     if (m_worker) {
         if (m_aiMode <= 0) {
-            // Automatically turn on AI tracking with this framing target
-            setAiMode(2);
-        } else {
-            QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
-                                      Q_ARG(int, m_aiMode),
-                                      Q_ARG(int, idx),
-                                      Q_ARG(QString, QStringLiteral("framing")));
+            if (m_reconciler) {
+                m_reconciler->stageIntent(ControlKey::AiTrackingMode, 2, std::chrono::milliseconds(500), std::chrono::milliseconds(4000));
+            } else {
+                m_aiMode = 2;
+                m_aiPending = true;
+                emit aiPendingChanged();
+                emit aiModeChanged();
+            }
         }
+        QMetaObject::invokeMethod(m_worker, "cmdSetAi", Qt::QueuedConnection,
+                                  Q_ARG(int, 2),
+                                  Q_ARG(int, idx),
+                                  Q_ARG(QString, QStringLiteral("framing")));
     }
 }
 

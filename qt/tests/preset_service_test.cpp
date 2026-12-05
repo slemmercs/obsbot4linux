@@ -26,12 +26,15 @@ int main(int argc, char **argv) {
     service.setDeviceKey(QStringLiteral("Tiny3_AAA111"));
     CHECK(!service.isSet(0));
 
-    service.savePreset(0, 10.5, -20.0, 1.4, 1, QStringLiteral("Desk"));
+    service.savePreset(0, 10.5, -20.0, 1.4, 1, QStringLiteral("Desk"), true, 2);
     CHECK(service.isSet(0));
     auto pA = service.getPreset(0);
     CHECK(pA.pitchDeg == 10.5);
     CHECK(pA.yawDeg == -20.0);
     CHECK(pA.zoomRatio == 1.4);
+    CHECK(pA.fov == 1);
+    CHECK(pA.aiTrack == true);
+    CHECK(pA.framing == 2);
     CHECK(pA.name == QStringLiteral("Desk"));
 
     // Switch to another camera
@@ -54,6 +57,32 @@ int main(int argc, char **argv) {
     auto pA2 = service2.getPreset(0);
     CHECK(pA2.pitchDeg == 10.5);
     CHECK(pA2.yawDeg == -20.0);
+    CHECK(pA2.aiTrack == true);
+    CHECK(pA2.framing == 2);
+
+    // 2b. Sync from hardware presets into empty slots
+    CHECK(!service2.isSet(1));
+    std::array<CameraPreset, 3> hwPresets{};
+    hwPresets[1].set = true;
+    hwPresets[1].pitchDeg = 5.0;
+    hwPresets[1].yawDeg = -10.0;
+    hwPresets[1].zoomRatio = 1.25;
+    hwPresets[1].aiTrack = true;
+    hwPresets[1].framing = 1;
+    hwPresets[1].name = QStringLiteral("HW Preset 2");
+    service2.syncFromHardware(hwPresets);
+    CHECK(service2.isSet(1));
+    auto p1Hw = service2.getPreset(1);
+    CHECK(p1Hw.pitchDeg == 5.0);
+    CHECK(p1Hw.yawDeg == -10.0);
+    CHECK(p1Hw.zoomRatio == 1.25);
+    CHECK(p1Hw.aiTrack == true);
+    CHECK(p1Hw.framing == 1);
+    CHECK(p1Hw.name == QStringLiteral("HW Preset 2"));
+
+    // 2c. Negative fov clamping on save
+    service2.savePreset(2, 0.0, 0.0, 1.0, -1, QStringLiteral("InvalidFov"));
+    CHECK(service2.getPreset(2).fov == 0);
 
     // 3. Rename and hasPresets
     CHECK(service.hasPresets());

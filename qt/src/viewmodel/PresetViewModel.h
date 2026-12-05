@@ -42,6 +42,11 @@ public:
 
     Q_INVOKABLE bool isPresetSet(int index) const;
     Q_INVOKABLE void cancelAiReturn();
+    Q_INVOKABLE void recallPreset(int index);
+
+    void setStateProviders(std::function<int()> fovProvider,
+                           std::function<bool()> aiTrackingProvider,
+                           std::function<int()> framingProvider);
 
 public slots:
     void save(int index);
@@ -51,14 +56,14 @@ public slots:
     void rename(int index, const QString &name);
     void saveCurrentToNextEmpty();
 
-    void onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov);
+    void onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing);
 
 signals:
     void activePresetChanged();
     void startupPresetChanged();
     void aiReturnPresetChanged();
     void presetsChanged();
-    void presetRecalled(int index, int fov);
+    void presetRecalled(int index, int fov, bool aiTrack, int framing);
     void logMessage(const QString &kind, const QString &message);
 
 private:
@@ -67,6 +72,10 @@ private:
     CameraWorker *m_worker = nullptr;
     StateReconciler *m_reconciler = nullptr;
     PresetService *m_presets = nullptr;
+
+    std::function<int()> m_fovProvider;
+    std::function<bool()> m_aiTrackingProvider;
+    std::function<int()> m_framingProvider;
 
     int m_activePreset = -1;
     int m_startupPreset = 0;

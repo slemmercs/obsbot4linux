@@ -116,7 +116,12 @@ void ObsbotSdkBridge::sdkStatusTrampoline(void *param, const void *data) {
     }
 
     telem.rawAiMode = st->tiny.ai_mode;
-    telem.rawAiSubMode = st->tiny.ai_sub_mode;
+    const ObsbotProductType pType = self->m_dev ? self->m_dev->productType() : ObsbotProdTiny;
+    if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
+        telem.rawAiSubMode = self->m_lastAiSubMode;
+    } else {
+        telem.rawAiSubMode = st->tiny.ai_sub_mode;
+    }
     telem.faceAutofocus = (st->tiny.face_auto_focus != 0);
     telem.hdrActive = (st->tiny.hdr != 0);
     telem.hdrSupported = (st->tiny.hdr_support != 0);
@@ -224,33 +229,46 @@ int ObsbotSdkBridge::setFov(int fovType) {
 
 int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {
     if (!m_dev) return -1;
+    m_lastAiMode = static_cast<int>(mode);
+    if (subMode >= 0) {
+        m_lastAiSubMode = subMode;
+    }
     const ObsbotProductType pType = m_dev->productType();
     if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
         if (mode == AiTrackingMode::None) {
+            // Tiny 3 native disable tracking: do NOT call cameraSetAiModeU (legacy Tiny 2 UVC command
+            // which disrupts Tiny 3 NPU communications and triggers watchdog red error state).
             m_dev->aiSetEnabledR(false);
+            m_dev->aiSetTargetSelectR(false);
+            m_dev->aiSetAiAutoZoomR(false);
+            m_dev->aiSetTargetZoomTypeR(Device::DevTargetZoomTypeNormal);
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeNormal, Device::AiTrackSubModeTypeHumanNormal);
-            const int rc_uvc = m_dev->cameraSetAiModeU(Device::AiWorkModeNone, 0);
-            qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetEnabledR(false), workMode rc=%d cameraSetAiModeU rc=%d", rc_mode, rc_uvc);
-            return (rc_mode == RM_RET_OK || rc_uvc == RM_RET_OK) ? RM_RET_OK : rc_mode;
+            qDebug("[bridge] Tiny3 setAiMode(None) -> aiSetEnabledR(false), workMode rc=%d", rc_mode);
+            return rc_mode;
         } else {
             m_dev->aiSetEnabledR(true);
             Device::AiTrackSubModeType s = Device::AiTrackSubModeTypeHumanNormal;
-            float offsetY = 0.0f;
+            Device::DevTargetZoomType zType = Device::DevTargetZoomTypeFullBody;
             if (subMode == 0) {
                 s = Device::AiTrackSubModeTypeHumanNormal;
-                offsetY = 0.0f;
+                zType = Device::DevTargetZoomTypeFullBody;
             } else if (subMode == 1) {
                 s = Device::AiTrackSubModeTypeHumanHalfBody;
-                offsetY = 0.0f;
+                zType = Device::DevTargetZoomTypeHalfBody;
             } else if (subMode == 2) {
                 s = Device::AiTrackSubModeTypeHumanCloseUp;
-                offsetY = 0.0f;
+                zType = Device::DevTargetZoomTypeCloseUp;
             }
+
+            // Tiny 3 native tracking control via Remo protocol:
+            // 1. aiSetWorkModeR sets NPU target tracking sub-mode (Full/Half/CloseUp)
+            // 2. aiSetAiAutoZoomR & aiSetTargetZoomTypeR activate and configure the auto-zoom framing engine
             const int rc_mode = m_dev->aiSetWorkModeR(Device::AiMainModeTypeTrack, s);
-            m_dev->aiSetControlParaR(Device::DevControlTargetTypeHuman, Device::DevControlParaTypeOffsetY, offsetY);
-            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d, offsetY=%.2f) -> workMode rc=%d",
-                   subMode, static_cast<int>(s), offsetY, rc_mode);
-            return rc_mode;
+            const int rc_zoom_en = m_dev->aiSetAiAutoZoomR(true);
+            const int rc_zoom_type = m_dev->aiSetTargetZoomTypeR(zType);
+            qDebug("[bridge] Tiny3 setAiMode(Track, subMode=%d, trackSubMode=%d, zoomType=%d) -> workMode rc=%d autoZoom rc=%d targetZoom rc=%d",
+                   subMode, static_cast<int>(s), static_cast<int>(zType), rc_mode, rc_zoom_en, rc_zoom_type);
+            return (rc_mode == RM_RET_OK || rc_zoom_type == RM_RET_OK) ? RM_RET_OK : rc_mode;
         }
     }
     const int rc_legacy = m_dev->cameraSetAiModeU(static_cast<Device::AiWorkModeType>(mode), subMode);
@@ -419,10 +437,11 @@ int ObsbotSdkBridge::getHdr(bool &on) {
     return rc;
 }
 
-int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, const QString &name) {
-    if (!m_dev) return -1;
+int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio,
+                                        const QString &name, bool aiTrack, int framing) {
+    if (!m_dev || index < 0 || index >= 3) return -1;
     Device::PresetPosInfo info{};
-    info.id = index + 1;
+    info.id = index;
     info.pitch = static_cast<float>(pitchDeg);
     info.yaw = static_cast<float>(yawDeg);
     info.zoom = static_cast<float>(zoomRatio);
@@ -430,12 +449,69 @@ int ObsbotSdkBridge::saveHardwarePreset(int index, double pitchDeg, double yawDe
     const QByteArray utf8Name = name.toUtf8();
     info.name_len = qMin(static_cast<int>(utf8Name.size()), 63);
     qstrncpy(info.name, utf8Name.constData(), sizeof(info.name));
-    return m_dev->aiAddGimbalPresetR(&info);
+
+    int rc = m_dev->aiAddGimbalPresetR(&info);
+    if (rc != RM_RET_OK) {
+        rc = m_dev->aiUpdGimbalPresetR(&info, true);
+    }
+
+    Device::PresetsAction act{};
+    if (aiTrack) {
+        act.ai_track_type = 11; // Tiny 3 human single tracking
+        act.auto_frame = static_cast<int8_t>(framing + 1); // 1=full, 2=half/upper, 3=close-up
+    } else {
+        act.ai_track_type = -1; // off
+        act.auto_frame = 0;
+    }
+    m_dev->aiSetPresetsActionR(act, index);
+    return rc;
 }
 
 int ObsbotSdkBridge::recallHardwarePreset(int index) {
+    if (!m_dev || index < 0 || index >= 3) return -1;
+    return m_dev->aiTrgGimbalPresetR(index);
+}
+
+int ObsbotSdkBridge::deleteHardwarePreset(int index) {
+    if (!m_dev || index < 0 || index >= 3) return -1;
+    return m_dev->aiDelGimbalPresetR(index);
+}
+
+int ObsbotSdkBridge::getHardwarePresets(std::array<CameraPreset, 3> &presets) {
     if (!m_dev) return -1;
-    return m_dev->aiTrgGimbalPresetR(index + 1);
+    Device::DevDataArray ids{};
+    const int rc = m_dev->aiGetGimbalPresetListR(&ids);
+    if (rc != RM_RET_OK) return rc;
+
+    for (int i = 0; i < ids.len; ++i) {
+        const int id = ids.data_int32[i];
+        if (id >= 0 && id < 3) {
+            Device::PresetPosInfo info{};
+            if (m_dev->aiGetGimbalPresetInfoWithIdR(&info, id) == RM_RET_OK) {
+                presets[id].set = true;
+                presets[id].pitchDeg = info.pitch;
+                presets[id].yawDeg = info.yaw;
+                presets[id].zoomRatio = info.zoom;
+                presets[id].name = QString::fromUtf8(info.name, info.name_len);
+
+                Device::PresetsAction act{};
+                if (m_dev->aiGetPresetsActionR(act, id) == RM_RET_OK) {
+                    presets[id].aiTrack = (act.ai_track_type == 11 || (act.ai_track_type >= 0 && act.auto_frame > 0));
+                    presets[id].framing = (act.auto_frame >= 1 && act.auto_frame <= 3) ? (act.auto_frame - 1) : 0;
+                }
+            }
+        }
+    }
+    return RM_RET_OK;
+}
+
+int ObsbotSdkBridge::resetToFactoryDefaults() {
+    if (!m_dev) return -1;
+    setAiMode(AiTrackingMode::None, 0);
+    m_dev->aiSetControlParaR(Device::DevControlTargetTypeHuman, Device::DevControlParaTypeOffsetY, 0.0f);
+    const int rc = m_dev->cameraSetRestoreFactorySettingsR();
+    qDebug("[bridge] cameraSetRestoreFactorySettingsR rc=%d", rc);
+    return rc;
 }
 
 } // namespace Obsbot

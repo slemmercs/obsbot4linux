@@ -66,8 +66,10 @@ public slots:
     void cmdSetVoiceControlState(int cmd, int state);
     void cmdSetVoiceControlLanguage(int lang);         // 0=Chinese, 1=English
     void cmdReadImageParams();                         // read current image params on connect
-    void cmdPresetCapture(int idx);
-    void cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, double speed);
+    void cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing);
+    void cmdPresetClear(int idx);
+    void cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing, double speed);
+    void cmdFactoryReset();
 
     // VELOCITY (hold-to-move) PTZ — gated behind four safety stops, per the
     // design handoff: stop-on-release (caller stops sending on pointer-up),
@@ -118,7 +120,8 @@ signals:
     void voiceControlStatus(int mask, int lang);
     void trackSpeedStatus(int speedType);
     void commandResult(const QString &action, bool ok, int rc, const QString &message);
-    void presetCaptured(int idx, double pitch, double yaw, double zoom, int fov);
+    void presetCaptured(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing);
+    void hardwarePresetsRead(const std::array<Obsbot::CameraPreset, 3> &hwPresets);
 
 private:
     void pollTick();

@@ -15,6 +15,8 @@ struct CameraPreset {
     double yawDeg = 0.0;
     double zoomRatio = 1.0;
     int fov = 0;
+    bool aiTrack = false;
+    int framing = 0;
 };
 
 class PresetService : public QObject {
@@ -28,7 +30,9 @@ public:
     bool isSet(int index) const;
     bool hasPresets(const QString &key = QString()) const;
     CameraPreset getPreset(int index) const;
-    void savePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, int fov, const QString &name = QString());
+    void savePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, int fov,
+                    const QString &name = QString(), bool aiTrack = false, int framing = 0);
+    void syncFromHardware(const std::array<CameraPreset, 3> &hwPresets);
     void renamePreset(int index, const QString &name);
     void clearPreset(int index);
 

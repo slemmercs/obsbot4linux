@@ -66,6 +66,34 @@ int main(int argc, char **argv) {
     CHECK(autoExp == true);
     CHECK(tiny3Lite.setFaceAe(true) == 0);
 
+    // 3c. Hardware Preset save, get, recall & delete verification
+    CHECK(tiny3Lite.saveHardwarePreset(1, 12.0, -15.0, 1.5, QStringLiteral("Preset 2"), true, 2) == 0);
+    std::array<CameraPreset, 3> readPresets{};
+    CHECK(tiny3Lite.getHardwarePresets(readPresets) == 0);
+    CHECK(readPresets[1].set == true);
+    CHECK(readPresets[1].pitchDeg == 12.0);
+    CHECK(readPresets[1].yawDeg == -15.0);
+    CHECK(readPresets[1].zoomRatio == 1.5);
+    CHECK(readPresets[1].aiTrack == true);
+    CHECK(readPresets[1].framing == 2);
+    CHECK(readPresets[1].name == QStringLiteral("Preset 2"));
+
+    CHECK(tiny3Lite.recallHardwarePreset(1) == 0);
+    CHECK(tiny3Lite.getGimbalAttitude(att) == 0);
+    CHECK(att.pitchDeg == 12.0);
+    CHECK(att.yawDeg == -15.0);
+    CHECK(tiny3Lite.getZoom(zoom) == 0);
+    CHECK(zoom == 1.5);
+    int aiMode = 0, aiSubMode = 0;
+    CHECK(tiny3Lite.getAiMode(aiMode, aiSubMode) == 0);
+    CHECK(aiMode == static_cast<int>(AiTrackingMode::Human));
+    CHECK(aiSubMode == 2);
+
+    CHECK(tiny3Lite.deleteHardwarePreset(1) == 0);
+    std::array<CameraPreset, 3> postDelPresets{};
+    CHECK(tiny3Lite.getHardwarePresets(postDelPresets) == 0);
+    CHECK(postDelPresets[1].set == false);
+
     // 4. Failure injection & error propagation
     tiny3Lite.setFailNext(true, -99);
     CHECK(tiny3Lite.wake() == -99);

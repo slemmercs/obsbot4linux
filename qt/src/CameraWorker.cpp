@@ -188,6 +188,12 @@ void CameraWorker::bindDevice(const std::shared_ptr<Device> &d) {
     // Read real zoom + current image params once now (blocking getters, safe here).
     refreshZoom();
     cmdReadImageParams();
+
+    // Query on-device presets to align hardware and local storage
+    std::array<Obsbot::CameraPreset, 3> hwPresets{};
+    if (m_cameraDevice->getHardwarePresets(hwPresets) == 0) {
+        emit hardwarePresetsRead(hwPresets);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -260,7 +266,9 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     double z = 0.0;
     const bool zok = (m_cameraDevice->getZoom(z) == 0);
     const int normRun = runStateFromDev(runStatus);
-    emit statusUpdate(normRun, aiMode, aiSubMode, z, zok);
+    const bool isTiny3 = (m_cameraDevice && (m_cameraDevice->identity().rawEnumId == 18 || m_cameraDevice->identity().rawEnumId == 19));
+    const int effectiveAiSub = isTiny3 ? m_latestTelemetry.rawAiSubMode : aiSubMode;
+    emit statusUpdate(normRun, aiMode, effectiveAiSub, z, zok);
     emit auxStatus(faceFocus != 0, hdr != 0, hdrSupport != 0, fps, sleepMicro, autoSleepSec);
     emit voiceControlStatus(voiceCtrl, voiceLang);
     emit trackSpeedStatus(trackerSpeed);
@@ -272,7 +280,9 @@ void CameraWorker::onSdkStatus(int runStatus, int aiMode, int aiSubMode, int fac
     default: telem.runState = Obsbot::RunStatus::Unknown; break;
     }
     telem.rawAiMode = aiMode;
-    telem.rawAiSubMode = aiSubMode;
+    if (!isTiny3) {
+        telem.rawAiSubMode = aiSubMode;
+    }
     telem.zoomRatio = z;
     telem.zoomValid = zok;
     telem.faceAutofocus = (faceFocus != 0);
@@ -487,6 +497,11 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
 
 void CameraWorker::cmdSetAi(int mode, int subMode, const QString &action) {
     if (!requireDevice(action)) return;
+    if (m_latestTelemetry.rawAiMode == 6 && mode != 0) {
+        emit logLine("warn", QStringLiteral("camera is switching AI modes — command deferred"));
+        emit commandResult(action, false, -1, QStringLiteral("switching"));
+        return;
+    }
     emit logLine("cmd", QStringLiteral("→ %1").arg(action));
     const int rc = m_cameraDevice->setAiMode(static_cast<Obsbot::AiTrackingMode>(mode), subMode);
     const bool ok = (rc == 0);
@@ -735,7 +750,7 @@ void CameraWorker::cmdReadImageParams() {
     Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
 }
 
-void CameraWorker::cmdPresetCapture(int idx) {
+void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing) {
     const QString a = QStringLiteral("preset %1 save").arg(idx + 1);
     if (!requireDevice(a)) return;
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
@@ -750,38 +765,85 @@ void CameraWorker::cmdPresetCapture(int idx) {
 
     // Try saving to hardware on-device memory as well
     const QString presetName = QStringLiteral("Preset %1").arg(idx + 1);
-    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, att.pitchDeg, att.yawDeg, z, presetName);
+    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, att.pitchDeg, att.yawDeg, z, presetName, aiTrack, framing);
     if (hwRc == 0) {
         emit logLine("ok", QStringLiteral("preset %1: saved to camera hardware memory").arg(idx + 1));
     } else {
         emit logLine("sys", QStringLiteral("preset %1: hardware save rc=%2 (stored in local app profile)").arg(idx + 1).arg(hwRc));
     }
 
-    // fov = -1 → CameraController fills in its current FOV index.
-    emit presetCaptured(idx, att.pitchDeg, att.yawDeg, z, -1);
+    emit presetCaptured(idx, att.pitchDeg, att.yawDeg, z, currentFov, aiTrack, framing);
     emit commandResult(a, true, 0, QStringLiteral("captured pitch %1, yaw %2, %3x")
                                        .arg(att.pitchDeg, 0, 'f', 1).arg(att.yawDeg, 0, 'f', 1).arg(z, 0, 'f', 2));
     emit logLine("ok", a + QStringLiteral(": captured"));
 }
 
-void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, double speed) {
+void CameraWorker::cmdPresetClear(int idx) {
+    const QString a = QStringLiteral("preset %1 clear").arg(idx + 1);
+    if (!requireDevice(a)) return;
+    emit logLine("cmd", QStringLiteral("→ %1").arg(a));
+    const int rc = m_cameraDevice->deleteHardwarePreset(idx);
+    emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("preset %1: cleared from camera hardware memory rc=%2").arg(idx + 1).arg(rc));
+}
+
+void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing, double speed) {
     const QString a = QStringLiteral("preset %1 go").arg(idx + 1);
     if (!requireDevice(a)) return;
-    if (aiOwnsGimbal(a)) return;                 // CODE_REVIEW #4
+
+    // Disengage AI tracking first if active, so gimbal can slew to preset coordinates cleanly
+    if (m_aiTracking) {
+        ensureAiDisengagedForManualMove(a);
+    }
+
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
     const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
     const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
     const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
-    if (fov >= 0)
+    if (fov >= 0 && fov <= 2)
         m_cameraDevice->setFov(fov);
     const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
     m_cameraDevice->setZoom(tz);
     refreshZoom();
+
+    // If preset requested AI tracking, engage it after PTZ move
+    if (aiTrack) {
+        const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
+        m_aiTracking = (rcAi == 0);
+        m_aiOnGrace.start();
+        m_aiOffGrace.invalidate();
+        m_latestTelemetry.rawAiMode = (rcAi == 0) ? 2 : 0;
+        m_latestTelemetry.rawAiSubMode = framing;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+        emit logLine(rcAi == 0 ? "ok" : "warn",
+                     QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
+                         .arg(idx + 1).arg(framing).arg(rcAi));
+    }
+
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc,
                        QStringLiteral("pitch %1, yaw %2, %3x").arg(np, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(tz, 0, 'f', 2));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(a).arg(rc));
     statusPulse();
+}
+
+void CameraWorker::cmdFactoryReset() {
+    const QString a = QStringLiteral("factory reset");
+    if (!requireDevice(a)) return;
+    emit logLine("cmd", QStringLiteral("→ resetting device to factory defaults…"));
+    const int rc = m_cameraDevice->resetToFactoryDefaults();
+    m_cameraDevice->gimbalReset();
+    m_cameraDevice->setZoom(1.0);
+    m_aiTracking = false;
+    m_latestTelemetry.rawAiMode = 0;
+    m_latestTelemetry.rawAiSubMode = 0;
+    m_latestTelemetry.zoomRatio = 1.0;
+    m_latestTelemetry.tiltDeg = 0.0;
+    m_latestTelemetry.panDeg = 0.0;
+    m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+    Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    emit logLine(rc == 0 ? "ok" : "warn", QStringLiteral("factory reset  rc=%1 %2").arg(rc).arg(rc == 0 ? "(ok)" : "(error)"));
+    emit commandResult(a, rc == 0, rc, rc == 0 ? QStringLiteral("ok") : QStringLiteral("error"));
 }
 
 // ---------------------------------------------------------------------------

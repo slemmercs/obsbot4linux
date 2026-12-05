@@ -2,6 +2,8 @@
 
 #include "../domain/DeviceTypes.h"
 #include "../domain/DeviceProfile.h"
+#include "../service/PresetService.h"
+#include <array>
 #include <functional>
 #include <QString>
 
@@ -70,8 +72,14 @@ public:
     virtual int getHdr(bool &on) = 0;
 
     // Presets
-    virtual int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0, const QString &name = QString()) = 0;
+    virtual int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0,
+                                   const QString &name = QString(), bool aiTrack = false, int framing = 0) = 0;
     virtual int recallHardwarePreset(int index) = 0;
+    virtual int deleteHardwarePreset(int index) = 0;
+    virtual int getHardwarePresets(std::array<CameraPreset, 3> &presets) = 0;
+
+    // Maintenance
+    virtual int resetToFactoryDefaults() = 0;
 };
 
 } // namespace Obsbot

@@ -35,7 +35,13 @@ void SystemViewModel::loadSettings(const AppSettings &s) {
 }
 
 void SystemViewModel::persist() {
-    Settings::save(m_settings);
+    AppSettings s = Settings::load();
+    s.sleepOnExit = m_settings.sleepOnExit;
+    s.autoSleepIdx = m_settings.autoSleepIdx;
+    s.micSleepIdx = m_settings.micSleepIdx;
+    s.gestureLowTraffic = m_settings.gestureLowTraffic;
+    Settings::save(s);
+    m_settings = s;
     emit settingsSaved();
 }
 
@@ -153,6 +159,18 @@ void SystemViewModel::onTelemetryReceived(const DeviceTelemetry &telem) {
     if (m_streamFps != telem.streamFps) {
         m_streamFps = telem.streamFps;
         emit streamFpsChanged();
+    }
+}
+
+void SystemViewModel::resetToDefaults() {
+    m_settings = AppSettings{};
+    Settings::save(m_settings);
+    emit sleepOnExitChanged();
+    emit autoSleepIndexChanged();
+    emit micSleepIndexChanged();
+    emit gestureLowTrafficChanged();
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdFactoryReset", Qt::QueuedConnection);
     }
 }
 

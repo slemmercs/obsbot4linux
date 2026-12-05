@@ -66,8 +66,12 @@ public:
     int setHdr(bool on) override;
     int getHdr(bool &on) override;
 
-    int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0, const QString &name = QString()) override;
+    int saveHardwarePreset(int index, double pitchDeg = 0.0, double yawDeg = 0.0, double zoomRatio = 1.0,
+                           const QString &name = QString(), bool aiTrack = false, int framing = 0) override;
     int recallHardwarePreset(int index) override;
+    int deleteHardwarePreset(int index) override;
+    int getHardwarePresets(std::array<CameraPreset, 3> &presets) override;
+    int resetToFactoryDefaults() override;
 
 private:
     bool m_connected = false;
@@ -101,6 +105,9 @@ private:
     struct HardwarePresetSlot {
         GimbalAttitude attitude;
         double zoom = 1.0;
+        QString name;
+        bool aiTrack = false;
+        int framing = 0;
     };
     QMap<int, HardwarePresetSlot> m_hwPresets;
 };

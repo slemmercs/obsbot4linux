@@ -219,7 +219,7 @@ RowLayout {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
                             }
-                            ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connectionVM.connected && modelData.set; onClicked: cam.presetVM.recallPreset(modelData.index) }
+                            ActionButton { text: "Go"; variant: "secondary"; enabled: cam.connectionVM.connected && modelData.set; onClicked: cam.presetVM.go(modelData.index) }
                         }
                     }
                 }

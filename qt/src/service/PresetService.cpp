@@ -62,18 +62,48 @@ CameraPreset PresetService::getPreset(int index) const {
     return arr[index];
 }
 
-void PresetService::savePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, int fov, const QString &name) {
+void PresetService::savePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, int fov,
+                               const QString &name, bool aiTrack, int framing) {
     if (index < 0 || index >= 3) return;
     auto &arr = m_presetsByDevice[m_deviceKey];
     arr[index].set = true;
     arr[index].pitchDeg = pitchDeg;
     arr[index].yawDeg = yawDeg;
     arr[index].zoomRatio = zoomRatio;
-    arr[index].fov = fov;
+    arr[index].fov = qBound(0, fov, 2);
+    arr[index].aiTrack = aiTrack;
+    arr[index].framing = qBound(0, framing, 2);
     arr[index].name = name.isEmpty() ? QStringLiteral("Preset %1").arg(index + 1) : name;
 
     saveForCurrentDevice();
     emit presetChanged(index, arr[index]);
+}
+
+void PresetService::syncFromHardware(const std::array<CameraPreset, 3> &hwPresets) {
+    auto &presets = m_presetsByDevice[m_deviceKey];
+    bool changed = false;
+    for (int i = 0; i < 3; ++i) {
+        if (!presets[i].set && hwPresets[i].set) {
+            presets[i] = hwPresets[i];
+            changed = true;
+        } else if (presets[i].set && hwPresets[i].set) {
+            // Update PTZ, zoom, AI tracking & framing from hardware flash, preserving local name & FOV
+            presets[i].pitchDeg = hwPresets[i].pitchDeg;
+            presets[i].yawDeg = hwPresets[i].yawDeg;
+            presets[i].zoomRatio = hwPresets[i].zoomRatio;
+            presets[i].aiTrack = hwPresets[i].aiTrack;
+            presets[i].framing = hwPresets[i].framing;
+            if (presets[i].name.isEmpty() && !hwPresets[i].name.isEmpty()) {
+                presets[i].name = hwPresets[i].name;
+            }
+            changed = true;
+        }
+    }
+    if (changed) {
+        saveForCurrentDevice();
+        emit presetsLoaded();
+        emit presetChanged(-1, {});
+    }
 }
 
 void PresetService::renamePreset(int index, const QString &name) {
@@ -129,7 +159,9 @@ void PresetService::loadForCurrentDevice() {
                     presets[i].pitchDeg = o.value(QStringLiteral("pitch")).toDouble();
                     presets[i].yawDeg = o.value(QStringLiteral("yaw")).toDouble();
                     presets[i].zoomRatio = o.value(QStringLiteral("zoom")).toDouble(1.0);
-                    presets[i].fov = o.value(QStringLiteral("fov")).toInt(0);
+                    presets[i].fov = qBound(0, o.value(QStringLiteral("fov")).toInt(0), 2);
+                    presets[i].aiTrack = o.value(QStringLiteral("aiTrack")).toBool(false);
+                    presets[i].framing = qBound(0, o.value(QStringLiteral("framing")).toInt(0), 2);
                 }
                 loadedFromPresetsJson = true;
             }
@@ -149,7 +181,9 @@ void PresetService::loadForCurrentDevice() {
                 presets[i].pitchDeg = legacy.presets[i].tilt;
                 presets[i].yawDeg = legacy.presets[i].pan;
                 presets[i].zoomRatio = legacy.presets[i].zoom;
-                presets[i].fov = legacy.presets[i].fov;
+                presets[i].fov = qBound(0, legacy.presets[i].fov, 2);
+                presets[i].aiTrack = legacy.presets[i].aiTrack;
+                presets[i].framing = qBound(0, legacy.presets[i].framing, 2);
                 foundLegacy = true;
             }
         }
@@ -180,7 +214,9 @@ void PresetService::saveForCurrentDevice() {
         o[QStringLiteral("pitch")] = presets[i].pitchDeg;
         o[QStringLiteral("yaw")] = presets[i].yawDeg;
         o[QStringLiteral("zoom")] = presets[i].zoomRatio;
-        o[QStringLiteral("fov")] = presets[i].fov;
+        o[QStringLiteral("fov")] = qBound(0, presets[i].fov, 2);
+        o[QStringLiteral("aiTrack")] = presets[i].aiTrack;
+        o[QStringLiteral("framing")] = qBound(0, presets[i].framing, 2);
         arrVal.append(o);
     }
     root[m_deviceKey] = arrVal;

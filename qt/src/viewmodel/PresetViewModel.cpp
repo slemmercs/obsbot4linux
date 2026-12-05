@@ -103,6 +103,18 @@ void PresetViewModel::scheduleStartupPreset(const QString &why) {
     });
 }
 
+void PresetViewModel::recallPreset(int index) {
+    go(index);
+}
+
+void PresetViewModel::setStateProviders(std::function<int()> fovProvider,
+                                       std::function<bool()> aiTrackingProvider,
+                                       std::function<int()> framingProvider) {
+    m_fovProvider = std::move(fovProvider);
+    m_aiTrackingProvider = std::move(aiTrackingProvider);
+    m_framingProvider = std::move(framingProvider);
+}
+
 QVariantList PresetViewModel::presets() const {
     QVariantList out;
     for (int i = 0; i < 3; ++i) {
@@ -115,8 +127,15 @@ QVariantList PresetViewModel::presets() const {
         m["tilt"] = p.pitchDeg;
         m["zoom"] = p.zoomRatio;
         m["fov"] = p.fov;
-        m["summary"] = p.set ? QStringLiteral("pan %1° · tilt %2° · %3x")
+        m["aiTrack"] = p.aiTrack;
+        m["framing"] = p.framing;
+
+        const QString fovStr = (p.fov == 1) ? QStringLiteral("Med") : ((p.fov == 2) ? QStringLiteral("Narrow") : QStringLiteral("Wide"));
+        const QString aiStr = p.aiTrack ? (p.framing == 1 ? QStringLiteral("AI (Upper)") : (p.framing == 2 ? QStringLiteral("AI (Close-up)") : QStringLiteral("AI (Full)"))) : QStringLiteral("PTZ");
+
+        m["summary"] = p.set ? QStringLiteral("pan %1° · tilt %2° · %3x · %4 · %5")
                                    .arg(p.yawDeg, 0, 'f', 0).arg(p.pitchDeg, 0, 'f', 0).arg(p.zoomRatio, 0, 'f', 2)
+                                   .arg(fovStr).arg(aiStr)
                              : QStringLiteral("Empty slot");
         out.append(m);
     }
@@ -147,8 +166,14 @@ void PresetViewModel::setAiReturnPreset(int p) {
 
 void PresetViewModel::save(int index) {
     if (m_worker) {
+        const int fov = m_fovProvider ? m_fovProvider() : 0;
+        const bool aiTrack = m_aiTrackingProvider ? m_aiTrackingProvider() : false;
+        const int framing = m_framingProvider ? m_framingProvider() : 0;
         QMetaObject::invokeMethod(m_worker, "cmdPresetCapture", Qt::QueuedConnection,
-                                  Q_ARG(int, index));
+                                  Q_ARG(int, index),
+                                  Q_ARG(int, fov),
+                                  Q_ARG(bool, aiTrack),
+                                  Q_ARG(int, framing));
     }
 }
 
@@ -174,9 +199,11 @@ void PresetViewModel::recall(int index) {
                                   Q_ARG(double, p.yawDeg),
                                   Q_ARG(double, p.zoomRatio),
                                   Q_ARG(int, p.fov),
+                                  Q_ARG(bool, p.aiTrack),
+                                  Q_ARG(int, p.framing),
                                   Q_ARG(double, 30.0));
     }
-    emit presetRecalled(index, p.fov);
+    emit presetRecalled(index, p.fov, p.aiTrack, p.framing);
 }
 
 void PresetViewModel::clear(int index) {
@@ -187,6 +214,10 @@ void PresetViewModel::clear(int index) {
             emit activePresetChanged();
         }
         emit presetsChanged();
+    }
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdPresetClear", Qt::QueuedConnection,
+                                  Q_ARG(int, index));
     }
 }
 
@@ -207,11 +238,11 @@ void PresetViewModel::saveCurrentToNextEmpty() {
     save(0);
 }
 
-void PresetViewModel::onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov) {
+void PresetViewModel::onPresetCaptured(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing) {
     if (!m_presets || idx < 0 || idx > 2) return;
     const auto existing = m_presets->getPreset(idx);
     const QString name = existing.name.isEmpty() ? QStringLiteral("Preset %1").arg(idx + 1) : existing.name;
-    m_presets->savePreset(idx, pitch, yaw, zoom, fov, name);
+    m_presets->savePreset(idx, pitch, yaw, zoom, fov, name, aiTrack, framing);
     m_activePreset = idx;
     emit activePresetChanged();
     emit presetsChanged();

@@ -165,6 +165,7 @@ int MockCameraDevice::getAiMode(int &mode, int &subMode) {
 int MockCameraDevice::setFramingTarget(TrackingFramingTarget target) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_framing = target;
+    m_aiSubMode = static_cast<int>(target);
     return 0;
 }
 
@@ -265,13 +266,13 @@ int MockCameraDevice::getHdr(bool &on) {
     return 0;
 }
 
-int MockCameraDevice::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio, const QString &name) {
-    Q_UNUSED(name);
+int MockCameraDevice::saveHardwarePreset(int index, double pitchDeg, double yawDeg, double zoomRatio,
+                                      const QString &name, bool aiTrack, int framing) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     GimbalAttitude att{};
     att.pitchDeg = pitchDeg;
     att.yawDeg = yawDeg;
-    m_hwPresets[index] = {att, zoomRatio};
+    m_hwPresets[index] = {att, zoomRatio, name, aiTrack, framing};
     return 0;
 }
 
@@ -281,9 +282,53 @@ int MockCameraDevice::recallHardwarePreset(int index) {
         const auto &p = m_hwPresets[index];
         m_attitude = p.attitude;
         m_zoomRatio = p.zoom;
+        if (p.aiTrack) {
+            m_aiMode = AiTrackingMode::Human;
+            m_aiSubMode = p.framing;
+        } else {
+            m_aiMode = AiTrackingMode::None;
+        }
         return 0;
     }
     return -1;
+}
+
+int MockCameraDevice::deleteHardwarePreset(int index) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_hwPresets.remove(index);
+    return 0;
+}
+
+int MockCameraDevice::getHardwarePresets(std::array<CameraPreset, 3> &presets) {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    for (int i = 0; i < 3; ++i) {
+        if (m_hwPresets.contains(i)) {
+            const auto &p = m_hwPresets[i];
+            presets[i].set = true;
+            presets[i].pitchDeg = p.attitude.pitchDeg;
+            presets[i].yawDeg = p.attitude.yawDeg;
+            presets[i].zoomRatio = p.zoom;
+            presets[i].name = p.name;
+            presets[i].aiTrack = p.aiTrack;
+            presets[i].framing = p.framing;
+        }
+    }
+    return 0;
+}
+
+int MockCameraDevice::resetToFactoryDefaults() {
+    if (m_failNext) { m_failNext = false; return m_failRc; }
+    m_runStatus = RunStatus::Awake;
+    m_attitude = {0.0, 0.0, 0.0};
+    m_zoomRatio = 1.0;
+    m_fov = 0;
+    m_aiMode = AiTrackingMode::None;
+    m_framing = TrackingFramingTarget::UpperBody;
+    m_faceFocus = true;
+    m_wbMode = WhiteBalanceMode::Auto;
+    m_wbTempK = 5000;
+    m_hdr = false;
+    return 0;
 }
 
 } // namespace Obsbot

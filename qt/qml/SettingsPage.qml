@@ -10,13 +10,29 @@ import Obsbot
 Item {
     id: root
 
-    ColumnLayout {
-        anchors.top: parent.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width, 720)
-        spacing: Theme.s3
+    Flickable {
+        id: settingsFlick
+        anchors.fill: parent
+        contentHeight: settingsCol.implicitHeight + 40
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
 
-        SectionLabel { text: "Automation" }
+        ScrollBar.vertical: ScrollBar {
+            id: settingsScroll
+            policy: ScrollBar.AsNeeded
+            opacity: (settingsFlick.moving || settingsScroll.pressed || settingsScroll.hovered) ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 250 } }
+        }
+
+        ColumnLayout {
+            id: settingsCol
+            anchors.top: parent.top
+            anchors.topMargin: 4
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(settingsFlick.width - 24, 720)
+            spacing: Theme.s3
+
+            SectionLabel { text: "Automation" }
 
         // Auto-start live video preview on connect
         GlassPanel {
@@ -193,5 +209,57 @@ Item {
                 }
             }
         }
+
+        SectionLabel { text: "Device maintenance" }
+
+        // Factory and application settings reset
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: resetCol.implicitHeight + 24
+            ColumnLayout {
+                id: resetCol
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
+                property bool confirming: false
+
+                Text { text: "Reset settings to default"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
+                Text {
+                    text: "Resets the camera hardware and application settings back to factory defaults. "
+                        + "This centers the gimbal, resets zoom, turns off AI tracking, and clears composition offsets."
+                    color: Theme.dimmer; font.family: Theme.sans; font.pixelSize: 12
+                    wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                RowLayout {
+                    spacing: 8
+                    ActionButton {
+                        visible: !resetCol.confirming
+                        text: "Reset to default"
+                        variant: "secondary"
+                        tone: Theme.offline
+                        enabled: cam.connectionVM.connected
+                        onClicked: resetCol.confirming = true
+                    }
+                    ActionButton {
+                        visible: resetCol.confirming
+                        text: "Confirm: Reset all"
+                        variant: "primary"
+                        tone: Theme.offline
+                        enabled: cam.connectionVM.connected
+                        onClicked: {
+                            resetCol.confirming = false;
+                            cam.systemVM.resetToDefaults();
+                        }
+                    }
+                    ActionButton {
+                        visible: resetCol.confirming
+                        text: "Cancel"
+                        variant: "ghost"
+                        onClicked: resetCol.confirming = false
+                    }
+                }
+            }
+        }
     }
+}
 }

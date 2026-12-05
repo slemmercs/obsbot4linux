@@ -45,6 +45,7 @@ public:
 
     const AppSettings &settings() const { return m_settings; }
     void loadSettings(const AppSettings &s);
+    Q_INVOKABLE void resetToDefaults();
 
 public slots:
     void copyToClipboard(const QString &text);

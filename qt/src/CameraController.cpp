@@ -32,6 +32,30 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
     m_systemVM = new Obsbot::SystemViewModel(m_worker, m_reconciler, this);
     m_previewVM = new Obsbot::PreviewViewModel(nullptr, this);
 
+    qRegisterMetaType<std::array<Obsbot::CameraPreset, 3>>("std::array<Obsbot::CameraPreset, 3>");
+
+    m_presetVM->setStateProviders(
+        [this]() { return m_ptzVM ? m_ptzVM->fovIndex() : 0; },
+        [this]() { return m_trackingVM ? m_trackingVM->aiTracking() : false; },
+        [this]() { return m_trackingVM ? m_trackingVM->framingIndex() : 0; }
+    );
+
+    connect(m_worker, &CameraWorker::hardwarePresetsRead, m_presetService, &Obsbot::PresetService::syncFromHardware);
+    connect(m_presetVM, &Obsbot::PresetViewModel::presetRecalled, this,
+            [this](int /*index*/, int fov, bool aiTrack, int framing) {
+        if (fov >= 0 && fov <= 2 && fov != m_ptzVM->fovIndex()) {
+            m_ptzVM->setFovIndex(fov);
+            m_settings.fovIndex = fov;
+            persist();
+        }
+        if (m_trackingVM) {
+            m_trackingVM->setAiTracking(aiTrack);
+            if (aiTrack) {
+                m_trackingVM->setFramingIndex(framing);
+            }
+        }
+    });
+
     // Initial settings propagation
     m_ptzVM->setMoveStepDeg(m_settings.moveStepDeg);
     m_ptzVM->setSpeedMode(m_settings.speedMode);
@@ -188,6 +212,11 @@ void CameraController::attachPreviewEngine(PreviewEngine *engine) {
 void CameraController::onConnectionResolved(bool found, const QString &product, const QString &sn,
                                           const QString &fw, const QString &mode, int enumId) {
     Q_UNUSED(mode);
+    if (found && m_settings.startupPreset <= 0 && m_settings.fovIndex >= 0) {
+        QMetaObject::invokeMethod(m_worker, "cmdSetFov", Qt::QueuedConnection,
+                                  Q_ARG(int, m_settings.fovIndex),
+                                  Q_ARG(QString, QStringLiteral("restore fov")));
+    }
     emit discoveryFinished(found, product, sn, fw, enumId);
 }
 
