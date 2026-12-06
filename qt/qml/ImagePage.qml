@@ -95,24 +95,6 @@ RowLayout {
                 ImageSlider { label: "Contrast";   param: "contrast";   boundValue: root.vm.contrast }
                 ImageSlider { label: "Saturation"; param: "saturation"; boundValue: root.vm.saturation }
                 ImageSlider { label: "Sharpness";  param: "sharpness";  boundValue: root.vm.sharpness }
-
-                Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
-
-                // HDR — the SDK's HDR/WDR control is documented for tiny4k/tiny2/
-                // meet/tail-air, NOT tiny3, and the Tiny 3 reports hdr_support=0
-                // in every mode (incl. 1080p30). So HDR is not exposed on Tiny 3
-                // via this SDK; shown as an honest note rather than a dead toggle.
-                // (Tip: 1080p30 already looks crisper than 1080p60 simply because
-                //  30fps compresses less — that's framerate, not HDR.)
-                RowLayout {
-                    spacing: 10
-                    Text { text: "HDR"; color: Theme.dim; font.family: Theme.mono; font.pixelSize: 12; Layout.preferredWidth: 96 }
-                    Text {
-                        text: "not available on the Tiny 3 (not exposed by the SDK)"
-                        color: Theme.dimmer; font.family: Theme.mono; font.pixelSize: 11
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap
-                    }
-                }
             }
         }
 
@@ -276,6 +258,16 @@ RowLayout {
                     enabled: cam.connectionVM.connected && root.vm.supportsHdr
                     checked: root.vm.hdrOn
                     onToggled: (c) => root.vm.hdrOn = c
+                }
+
+                Text {
+                    visible: root.vm.supportsHdr
+                    text: "Sensor DOL-HDR operates at ≤ 30 fps (at 60 fps, frames are duplicated)."
+                    color: Theme.dimmer
+                    font.family: Theme.mono
+                    font.pixelSize: 10
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
                 }
             }
         }
