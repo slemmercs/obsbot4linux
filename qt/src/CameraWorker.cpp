@@ -1076,6 +1076,17 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
 
+    // Calculate slew duration from current attitude to target coordinates
+    Obsbot::GimbalAttitude att{};
+    int settleMs = 800;
+    if (m_cameraDevice->getGimbalAttitude(att) == 0) {
+        const float dPitch = std::abs(static_cast<float>(pitch) - static_cast<float>(att.pitchDeg));
+        const float dYaw = std::abs(static_cast<float>(yaw) - static_cast<float>(att.yawDeg));
+        const float maxDelta = std::max(dPitch, dYaw);
+        const float spd = (speed > 0.0) ? static_cast<float>(speed) : 30.0f;
+        settleMs = std::clamp(static_cast<int>((maxDelta / spd) * 1000.0f + 400.0f), 500, 3000);
+    }
+
     const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
     const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
     const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
@@ -1085,10 +1096,11 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
     m_cameraDevice->setZoom(tz);
     refreshZoom();
 
-    // If preset requested AI tracking, engage it after PTZ move finishes and settles
+    // If preset requested AI tracking, engage it after PTZ move finishes and settles.
+    // If preset did not request AI tracking, AI was already disengaged above before the move.
     if (aiTrack) {
         const uint64_t currentGen = m_lifecycleGen;
-        QTimer::singleShot(600, this, [this, currentGen, idx, framing]() {
+        QTimer::singleShot(settleMs, this, [this, currentGen, idx, framing]() {
             if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
                 return;
             }
@@ -1104,15 +1116,6 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
                          QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
                              .arg(idx + 1).arg(framing).arg(rcAi));
         });
-    } else {
-        // Preset did not request AI tracking: ensure hardware AI tracking is off
-        m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
-        m_aiTracking = false;
-        m_aiOffGrace.start();
-        m_aiOnGrace.invalidate();
-        m_latestTelemetry.rawAiMode = 0;
-        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
 
     const bool ok = (rc == 0);

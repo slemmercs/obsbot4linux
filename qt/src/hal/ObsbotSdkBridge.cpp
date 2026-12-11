@@ -231,12 +231,14 @@ int ObsbotSdkBridge::gimbalPtzCtrl(double rollDeg, double pitchDeg, double yawDe
     const float sRoll = (rollSpeed > 0.0) ? static_cast<float>(rollSpeed) : 30.0f;
     const float sPitch = (pitchSpeed > 0.0) ? static_cast<float>(pitchSpeed) : 30.0f;
     const float sYaw = (yawSpeed > 0.0) ? static_cast<float>(yawSpeed) : 30.0f;
-    return m_dev->gimbalSetSpeedPositionR(static_cast<float>(rollDeg),
-                                          static_cast<float>(pitchDeg),
-                                          static_cast<float>(yawDeg),
-                                          sRoll,
-                                          sPitch,
-                                          sYaw);
+    const int rc = m_dev->gimbalSetSpeedPositionR(static_cast<float>(rollDeg),
+                                                  static_cast<float>(pitchDeg),
+                                                  static_cast<float>(yawDeg),
+                                                  sRoll,
+                                                  sPitch,
+                                                  sYaw);
+    qDebug("[bridge] gimbalPtzCtrl(pitch=%.2f, yaw=%.2f, spd=%.1f) -> rc=%d", pitchDeg, yawDeg, sPitch, rc);
+    return rc;
 }
 
 int ObsbotSdkBridge::gimbalStop() {
