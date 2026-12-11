@@ -1076,40 +1076,34 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
 
-    int rc = -1;
-    bool hwRecalled = false;
-    const auto &profile = m_cameraDevice->profile();
-    if (profile.maxHardwarePresets > 0 && idx >= 0 && idx < profile.maxHardwarePresets) {
-        rc = m_cameraDevice->recallHardwarePreset(idx);
-        hwRecalled = (rc == 0);
-    }
-
-    if (!hwRecalled) {
-        const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
-        const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
-        rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
-        if (fov >= 0 && fov <= 2)
-            m_cameraDevice->setFov(fov);
-        const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
-        m_cameraDevice->setZoom(tz);
-    }
-
+    const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
+    const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
+    const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
+    if (fov >= 0 && fov <= 2)
+        m_cameraDevice->setFov(fov);
+    const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
+    m_cameraDevice->setZoom(tz);
     refreshZoom();
 
-    // If preset requested AI tracking, engage it after PTZ move
+    // If preset requested AI tracking, engage it after PTZ move finishes and settles
     if (aiTrack) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-        const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
-        m_aiTracking = (rcAi == 0);
-        m_aiOnGrace.start();
-        m_aiOffGrace.invalidate();
-        m_latestTelemetry.rawAiMode = (rcAi == 0) ? 2 : 0;
-        m_latestTelemetry.rawAiSubMode = framing;
-        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
-        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
-        emit logLine(rcAi == 0 ? "ok" : "warn",
-                     QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
-                         .arg(idx + 1).arg(framing).arg(rcAi));
+        const uint64_t currentGen = m_lifecycleGen;
+        QTimer::singleShot(600, this, [this, currentGen, idx, framing]() {
+            if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+                return;
+            }
+            const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
+            m_aiTracking = (rcAi == 0);
+            m_aiOnGrace.start();
+            m_aiOffGrace.invalidate();
+            m_latestTelemetry.rawAiMode = (rcAi == 0) ? 2 : 0;
+            m_latestTelemetry.rawAiSubMode = framing;
+            m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+            Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+            emit logLine(rcAi == 0 ? "ok" : "warn",
+                         QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
+                             .arg(idx + 1).arg(framing).arg(rcAi));
+        });
     } else {
         // Preset did not request AI tracking: ensure hardware AI tracking is off
         m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::None, 0);
@@ -1123,7 +1117,8 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 
     const bool ok = (rc == 0);
     emit commandResult(a, ok, rc,
-                       ok ? QStringLiteral("recalled") : QStringLiteral("failed"));
+                       ok ? QStringLiteral("recalled pitch %1, yaw %2, %3x").arg(np, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(tz, 0, 'f', 2)
+                          : QStringLiteral("failed"));
     emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(a).arg(rc));
     statusPulse();
 }
