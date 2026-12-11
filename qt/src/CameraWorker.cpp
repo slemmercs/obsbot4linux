@@ -565,6 +565,46 @@ void CameraWorker::cmdCenter() {
     statusPulse();   // refresh guard/UI state promptly in low-traffic mode
 }
 
+void CameraWorker::slewGimbal(float targetPitch, float targetYaw, float speed,
+                              const QString &action,
+                              std::function<void()> onSettled) {
+    if (!m_cameraDevice) return;
+
+    Obsbot::GimbalAttitude att{};
+    int settleMs = 800;
+    if (m_cameraDevice->getGimbalAttitude(att) == 0) {
+        const float dPitch = std::abs(targetPitch - static_cast<float>(att.pitchDeg));
+        const float dYaw = std::abs(targetYaw - static_cast<float>(att.yawDeg));
+        const float maxDelta = std::max(dPitch, dYaw);
+        const float spd = (speed > 0.0f) ? speed : 30.0f;
+        settleMs = std::clamp(static_cast<int>((maxDelta / spd) * 1000.0f + 250.0f), 300, 3000);
+    }
+
+    const float np = clampf(targetPitch, kPitchMin, kPitchMax);
+    const float ny = clampf(targetYaw, kYawMin, kYawMax);
+    const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
+    if (rc != 0) {
+        emit logLine("warn", QStringLiteral("%1: gimbalPtzCtrl failed rc=%2").arg(action).arg(rc));
+        return;
+    }
+
+    const uint64_t currentGen = m_lifecycleGen;
+    QTimer::singleShot(settleMs, this, [this, currentGen, action, onSettled]() {
+        if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+            return;
+        }
+        if (onSettled) {
+            onSettled();
+        } else if (!m_velocityActive && !m_aiTracking) {
+            // Mandatory holding brake: Tiny 3 gimbal MCU loses position-hold torque
+            // after a speed-position slew unless actively commanded to 0 speed.
+            const int rcStop = m_cameraDevice->gimbalStop();
+            emit logLine(rcStop == 0 ? "ok" : "warn",
+                         QStringLiteral("%1: slew settled, gimbal locked rc=%2").arg(action).arg(rcStop));
+        }
+    });
+}
+
 void CameraWorker::cmdNudge(int dir, double stepDeg, double speed) {
     const char *names[] = {"ptz up", "ptz down", "ptz left", "ptz right"};
     const QString a = QString::fromLatin1(dir >= 0 && dir < 4 ? names[dir] : "ptz");
@@ -603,28 +643,16 @@ void CameraWorker::cmdNudge(int dir, double stepDeg, double speed) {
     const float pitch = static_cast<float>(att.pitchDeg), yaw = static_cast<float>(att.yawDeg);
     const float np = clampf(pitch + pitchSign * step, kPitchMin, kPitchMax);
     const float ny = clampf(yaw + yawSign * step, kYawMin, kYawMax);
-    const int rc2 = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, spd, spd);
-    const bool ok = (rc2 == 0);
-    emit commandResult(a, ok, rc2,
+
+    slewGimbal(np, ny, spd, a);
+    emit commandResult(a, true, 0,
                        QStringLiteral("pitch %1→%2, yaw %3→%4")
                            .arg(pitch, 0, 'f', 1).arg(np, 0, 'f', 1)
                            .arg(yaw, 0, 'f', 1).arg(ny, 0, 'f', 1));
-    emit logLine(ok ? "ok" : "warn",
-                 QStringLiteral("%1: pitch %2→%3, yaw %4→%5  rc=%6")
+    emit logLine("ok",
+                 QStringLiteral("%1: pitch %2→%3, yaw %4→%5  rc=0")
                      .arg(a).arg(pitch, 0, 'f', 1).arg(np, 0, 'f', 1)
-                     .arg(yaw, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(rc2));
-
-    const int nudgeSettleMs = std::clamp(static_cast<int>((step / spd) * 1000.0f + 150.0f), 200, 1000);
-    const uint64_t currentGen = m_lifecycleGen;
-    QTimer::singleShot(nudgeSettleMs, this, [this, currentGen]() {
-        if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
-            return;
-        }
-        if (!m_velocityActive && !m_aiTracking) {
-            m_cameraDevice->gimbalStop();
-        }
-    });
-
+                     .arg(yaw, 0, 'f', 1).arg(ny, 0, 'f', 1));
     statusPulse();
 }
 
@@ -1093,40 +1121,12 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
 
     emit logLine("cmd", QStringLiteral("→ %1").arg(a));
 
-    // Calculate slew duration from current attitude to target coordinates
-    Obsbot::GimbalAttitude att{};
-    int settleMs = 800;
-    if (m_cameraDevice->getGimbalAttitude(att) == 0) {
-        const float dPitch = std::abs(static_cast<float>(pitch) - static_cast<float>(att.pitchDeg));
-        const float dYaw = std::abs(static_cast<float>(yaw) - static_cast<float>(att.yawDeg));
-        const float maxDelta = std::max(dPitch, dYaw);
-        const float spd = (speed > 0.0) ? static_cast<float>(speed) : 30.0f;
-        settleMs = std::clamp(static_cast<int>((maxDelta / spd) * 1000.0f + 400.0f), 500, 3000);
-    }
-
     const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
     const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
-    const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
-    if (fov >= 0 && fov <= 2) {
-        const int rcFov = m_cameraDevice->setFov(fov);
-        emit logLine(rcFov == 0 ? "ok" : "warn", QStringLiteral("preset %1: set FOV %2 rc=%3").arg(idx + 1).arg(fov).arg(rcFov));
-        // Give UVC XU FOV pipeline brief settle time before Remo zoom command to avoid ISP race
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
-    const int rcZoom = m_cameraDevice->setZoom(tz);
-    emit logLine(rcZoom == 0 ? "ok" : "warn", QStringLiteral("preset %1: set zoom %2x rc=%3").arg(idx + 1).arg(tz, 0, 'f', 2).arg(rcZoom));
-    refreshZoom();
 
-    // If preset requested AI tracking, engage it after PTZ move finishes and settles.
-    // If preset did not request AI tracking, actively brake/hold the gimbal once settled
-    // to prevent gravity drift on the pitch axis.
+    std::function<void()> onSettled = nullptr;
     if (aiTrack) {
-        const uint64_t currentGen = m_lifecycleGen;
-        QTimer::singleShot(settleMs, this, [this, currentGen, idx, framing]() {
-            if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
-                return;
-            }
+        onSettled = [this, idx, framing]() {
             const int rcAi = m_cameraDevice->setAiMode(Obsbot::AiTrackingMode::Human, framing);
             m_aiTracking = (rcAi == 0);
             m_aiOnGrace.start();
@@ -1138,27 +1138,25 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
             emit logLine(rcAi == 0 ? "ok" : "warn",
                          QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
                              .arg(idx + 1).arg(framing).arg(rcAi));
-        });
-    } else {
-        const uint64_t currentGen = m_lifecycleGen;
-        QTimer::singleShot(settleMs, this, [this, currentGen, idx]() {
-            if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
-                return;
-            }
-            if (!m_velocityActive && !m_aiTracking) {
-                const int rcStop = m_cameraDevice->gimbalStop();
-                emit logLine(rcStop == 0 ? "ok" : "warn",
-                             QStringLiteral("preset %1: slew settled, gimbal locked rc=%2")
-                                 .arg(idx + 1).arg(rcStop));
-            }
-        });
+        };
     }
 
-    const bool ok = (rc == 0);
-    emit commandResult(a, ok, rc,
-                       ok ? QStringLiteral("recalled pitch %1, yaw %2, %3x").arg(np, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(tz, 0, 'f', 2)
-                          : QStringLiteral("failed"));
-    emit logLine(ok ? "ok" : "warn", QStringLiteral("%1  rc=%2").arg(a).arg(rc));
+    slewGimbal(np, ny, static_cast<float>(speed), a, onSettled);
+
+    if (fov >= 0 && fov <= 2) {
+        const int rcFov = m_cameraDevice->setFov(fov);
+        emit logLine(rcFov == 0 ? "ok" : "warn", QStringLiteral("preset %1: set FOV %2 rc=%3").arg(idx + 1).arg(fov).arg(rcFov));
+        // Give UVC XU FOV pipeline brief settle time before Remo zoom command to avoid ISP race
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
+    const int rcZoom = m_cameraDevice->setZoom(tz);
+    emit logLine(rcZoom == 0 ? "ok" : "warn", QStringLiteral("preset %1: set zoom %2x rc=%3").arg(idx + 1).arg(tz, 0, 'f', 2).arg(rcZoom));
+    refreshZoom();
+
+    emit commandResult(a, true, 0,
+                       QStringLiteral("recalled pitch %1, yaw %2, %3x").arg(np, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(tz, 0, 'f', 2));
+    emit logLine("ok", QStringLiteral("%1  rc=0").arg(a));
     statusPulse();
 }
 

@@ -148,6 +148,9 @@ private:
     bool aiOwnsGimbal(const QString &action);
     bool ensureAiDisengagedForManualMove(const QString &action);
     void refreshZoom();
+    void slewGimbal(float targetPitch, float targetYaw, float speed,
+                    const QString &action,
+                    std::function<void()> onSettled = nullptr);
     // Gesture-friendly mode: open a one-push status window NOW (closed again by
     // onSdkStatus). Called after state-changing commands (wake/sleep/AI/preset)
     // so their effects reach the UI immediately instead of at the next duty

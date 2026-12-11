@@ -50,6 +50,9 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.getGimbalAttitude(att) == 0);
     CHECK(att.pitchDeg == 15.0);
     CHECK(att.yawDeg == -30.0);
+    // On Tiny 3 hardware, position moves must be followed by gimbalStop() to engage holding brake against gravity
+    CHECK(tiny3Lite.gimbalStop() == 0);
+    CHECK(tiny3Lite.stopCallCount() == 2);
 
     CHECK(tiny3Lite.setZoom(1.75) == 0);
     double zoom = 0.0;
