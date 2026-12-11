@@ -23,6 +23,10 @@ class SystemViewModel : public QObject {
     Q_PROPERTY(int streamFps READ streamFps NOTIFY streamFpsChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
 
+    // FOV multipliers
+    Q_PROPERTY(double fovMedZoom READ fovMedZoom WRITE setFovMedZoom NOTIFY fovZoomsChanged)
+    Q_PROPERTY(double fovNarrowZoom READ fovNarrowZoom WRITE setFovNarrowZoom NOTIFY fovZoomsChanged)
+
     // Indicators & Audio
     Q_PROPERTY(bool ledEnabled READ ledEnabled WRITE setLedEnabled NOTIFY ledChanged)
     Q_PROPERTY(int ledBrightness READ ledBrightness WRITE setLedBrightness NOTIFY ledChanged)
@@ -43,6 +47,8 @@ public:
     int autoSleepDevice() const { return m_autoSleepDevice; }
     int micSleepDevice() const { return m_micSleepDevice; }
     bool gestureLowTraffic() const { return m_settings.gestureLowTraffic; }
+    double fovMedZoom() const { return m_settings.fovMedZoom; }
+    double fovNarrowZoom() const { return m_settings.fovNarrowZoom; }
     bool ledEnabled() const { return m_settings.ledEnabled; }
     int ledBrightness() const { return m_settings.ledBrightness; }
     int audioMode() const { return m_settings.audioMode; }
@@ -61,6 +67,8 @@ public slots:
     void setAutoSleepIndex(int idx);
     void setMicSleepIndex(int idx);
     void setGestureLowTraffic(bool on);
+    void setFovMedZoom(double val);
+    void setFovNarrowZoom(double val);
     void setLedEnabled(bool on);
     void setLedBrightness(int level);
     void setAudioMode(int mode);
@@ -76,6 +84,7 @@ signals:
     void autoSleepDeviceChanged();
     void micSleepDeviceChanged();
     void gestureLowTrafficChanged();
+    void fovZoomsChanged();
     void ledChanged();
     void audioModeChanged();
     void capabilitiesChanged();

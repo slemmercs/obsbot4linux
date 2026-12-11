@@ -36,6 +36,8 @@ int main(int argc, char **argv) {
     CHECK(vm.micSleepDevice() == -1);
     CHECK(vm.streamFps() == 0);
     CHECK(!vm.appVersion().isEmpty());
+    CHECK(std::abs(vm.fovMedZoom() - 1.15) < 0.001);
+    CHECK(std::abs(vm.fovNarrowZoom() - 1.25) < 0.001);
 
     // 2. Setting mutations & persistence
     bool sleepOnExitChanged = false;
@@ -85,6 +87,14 @@ int main(int argc, char **argv) {
     CHECK(vm.audioMode() == 2);
     CHECK(audioModeChanged);
 
+    bool fovZoomsChanged = false;
+    QObject::connect(&vm, &SystemViewModel::fovZoomsChanged, [&]() { fovZoomsChanged = true; });
+    vm.setFovMedZoom(1.10);
+    CHECK(std::abs(vm.fovMedZoom() - 1.10) < 0.001);
+    CHECK(fovZoomsChanged);
+    vm.setFovNarrowZoom(1.30);
+    CHECK(std::abs(vm.fovNarrowZoom() - 1.30) < 0.001);
+
     // 2b. QML / Qt Meta-Object invokability regression tests
     CHECK(QMetaObject::invokeMethod(&vm, "setLedEnabled", Q_ARG(bool, false)));
     CHECK(vm.ledEnabled() == false);
@@ -106,6 +116,8 @@ int main(int argc, char **argv) {
     CHECK(vm2.ledEnabled() == true);
     CHECK(vm2.ledBrightness() == 3);
     CHECK(vm2.audioMode() == 2);
+    CHECK(std::abs(vm2.fovMedZoom() - 1.10) < 0.001);
+    CHECK(std::abs(vm2.fovNarrowZoom() - 1.30) < 0.001);
 
     // 4. Telemetry updates
     DeviceTelemetry telem;
@@ -130,6 +142,8 @@ int main(int argc, char **argv) {
     CHECK(vm.autoSleepIndex() == 0);
     CHECK(vm.micSleepIndex() == 0);
     CHECK(vm.gestureLowTraffic() == false);
+    CHECK(std::abs(vm.fovMedZoom() - 1.15) < 0.001);
+    CHECK(std::abs(vm.fovNarrowZoom() - 1.25) < 0.001);
 
     if (failures == 0) {
         std::printf("ALL SYSTEM VIEWMODEL TESTS PASSED\n");

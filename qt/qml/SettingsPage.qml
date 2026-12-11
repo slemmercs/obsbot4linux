@@ -110,6 +110,63 @@ Item {
             }
         }
 
+        SectionLabel { text: "Field of View (FOV)" }
+
+        // Field of View crop factors for fixed-lens models (Tiny 3 Lite)
+        GlassPanel {
+            Layout.fillWidth: true
+            implicitHeight: fovCol.implicitHeight + 24
+            ColumnLayout {
+                id: fovCol
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 10
+
+                Text { text: "Field of view crop factors"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13 }
+                Text {
+                    text: "Because the Tiny 3 Lite uses a fixed focal length lens, Medium and Narrow FOV are achieved via digital sensor crop. Adjust these crop multipliers to match your desk distance and framing preference (defaults: Med 1.15x, Narrow 1.25x)."
+                    color: Theme.dimmer; font.family: Theme.sans; font.pixelSize: 12
+                    wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Text { text: "Medium FOV"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 100 }
+                    Stepper {
+                        valueText: cam.systemVM.fovMedZoom.toFixed(2) + "x"
+                        showReset: true
+                        resetText: "1.15x"
+                        onDecrement: cam.systemVM.fovMedZoom = Math.max(1.05, Math.round((cam.systemVM.fovMedZoom - 0.05) * 100) / 100)
+                        onIncrement: cam.systemVM.fovMedZoom = Math.min(cam.systemVM.fovNarrowZoom - 0.05, Math.round((cam.systemVM.fovMedZoom + 0.05) * 100) / 100)
+                        onReset: cam.systemVM.fovMedZoom = 1.15
+                    }
+                    Text {
+                        text: "(wider framing)"
+                        color: Theme.dimmer; font.family: Theme.mono; font.pixelSize: 11
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Text { text: "Narrow FOV"; color: Theme.fg; font.family: Theme.mono; font.pixelSize: 13; Layout.preferredWidth: 100 }
+                    Stepper {
+                        valueText: cam.systemVM.fovNarrowZoom.toFixed(2) + "x"
+                        showReset: true
+                        resetText: "1.25x"
+                        onDecrement: cam.systemVM.fovNarrowZoom = Math.max(cam.systemVM.fovMedZoom + 0.05, Math.round((cam.systemVM.fovNarrowZoom - 0.05) * 100) / 100)
+                        onIncrement: cam.systemVM.fovNarrowZoom = Math.min(2.00, Math.round((cam.systemVM.fovNarrowZoom + 0.05) * 100) / 100)
+                        onReset: cam.systemVM.fovNarrowZoom = 1.25
+                    }
+                    Text {
+                        text: "(closer framing)"
+                        color: Theme.dimmer; font.family: Theme.mono; font.pixelSize: 11
+                    }
+                }
+            }
+        }
+
         SectionLabel { text: "Power & sleep" }
 
         // Put the camera to sleep automatically when the app is closed.

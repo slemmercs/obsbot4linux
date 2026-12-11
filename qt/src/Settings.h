@@ -30,6 +30,8 @@ struct AppSettings {
     int  moveStepDeg = 5;    // 2 / 5 / 10
     int  speedMode   = 0;    // 0=Slow, 1=Medium
     int  fovIndex    = 0;    // 0=Wide86, 1=Medium78, 2=Narrow65
+    double fovMedZoom    = 1.15; // Crop zoom ratio for Medium FOV (1.05 - 1.50)
+    double fovNarrowZoom = 1.25; // Crop zoom ratio for Narrow FOV (1.10 - 2.00)
 
     // Go to this preset automatically when the device connects. 0=none, 1..3=Pn.
     // Explicit opt-in; this is a deliberate move the user chose (never a surprise).

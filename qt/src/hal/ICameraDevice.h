@@ -49,6 +49,10 @@ public:
     virtual int setZoom(double ratio) = 0;
     virtual int getZoom(double &ratio) = 0;
     virtual int setFov(int fovType) = 0;
+    virtual void setFovZoomRatios(double med, double narrow) {
+        Q_UNUSED(med);
+        Q_UNUSED(narrow);
+    }
 
     // AI & Tracking
     virtual int setAiMode(AiTrackingMode mode, int subMode = 0) = 0;

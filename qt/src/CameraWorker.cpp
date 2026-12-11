@@ -713,6 +713,18 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
     statusPulse();
 }
 
+void CameraWorker::cmdConfigureFovZooms(double med, double narrow) {
+    m_fovMedZoom = clampf(static_cast<float>(med), 1.05f, 1.50f);
+    m_fovNarrowZoom = clampf(static_cast<float>(narrow), 1.10f, 2.00f);
+    if (m_cameraDevice) {
+        m_cameraDevice->setFovZoomRatios(m_fovMedZoom, m_fovNarrowZoom);
+    }
+    // If camera is currently in Medium (1) or Narrow (2) FOV, re-apply the crop live
+    if (m_latestTelemetry.fov == 1 || m_latestTelemetry.fov == 2) {
+        cmdSetFov(m_latestTelemetry.fov, m_latestTelemetry.fov == 1 ? QStringLiteral("Med") : QStringLiteral("Narrow"));
+    }
+}
+
 void CameraWorker::cmdSetAi(int mode, int subMode, const QString &action) {
     if (!requireDevice(action)) return;
     if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
@@ -1157,8 +1169,8 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
     }
     float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
     // If preset saved a specific FOV crop, ensure zoom ratio doesn't reset it back to wide
-    if (fov == 1 && tz < 1.25f) tz = 1.25f;
-    else if (fov == 2 && tz < 1.50f) tz = 1.50f;
+    if (fov == 1 && tz < static_cast<float>(m_fovMedZoom)) tz = static_cast<float>(m_fovMedZoom);
+    else if (fov == 2 && tz < static_cast<float>(m_fovNarrowZoom)) tz = static_cast<float>(m_fovNarrowZoom);
     const int rcZoom = m_cameraDevice->setZoom(tz);
     emit logLine(rcZoom == 0 ? "ok" : "warn", QStringLiteral("preset %1: set zoom %2x rc=%3").arg(idx + 1).arg(tz, 0, 'f', 2).arg(rcZoom));
     refreshZoom();

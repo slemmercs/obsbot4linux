@@ -42,6 +42,7 @@ public:
     int setZoom(double ratio) override;
     int getZoom(double &ratio) override;
     int setFov(int fovType) override;
+    void setFovZoomRatios(double med, double narrow) override;
 
     int setAiMode(AiTrackingMode mode, int subMode = 0) override;
     int getAiMode(int &mode, int &subMode) override;
@@ -96,6 +97,8 @@ private:
     RunStatus m_lastStatus = RunStatus::Unknown;
     int m_lastAiMode = 0;
     int m_lastAiSubMode = 1;
+    float m_fovMedZoom = 1.15f;
+    float m_fovNarrowZoom = 1.25f;
 
     void updateIdentityAndProfile();
 };

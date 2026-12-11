@@ -280,16 +280,21 @@ int ObsbotSdkBridge::getZoom(double &ratio) {
     return rc;
 }
 
+void ObsbotSdkBridge::setFovZoomRatios(double med, double narrow) {
+    m_fovMedZoom = static_cast<float>(med);
+    m_fovNarrowZoom = static_cast<float>(narrow);
+}
+
 int ObsbotSdkBridge::setFov(int fovType) {
     if (!m_dev) return -1;
     const ObsbotProductType pType = m_dev->productType();
     if (pType == ObsbotProdTiny3 || pType == ObsbotProdTiny3Lite) {
         // Tiny 3 Lite sensor has a fixed focal length lens. cameraSetFovU returns success from
         // firmware but does not alter sensor crop. Field of view is achieved via sensor crop
-        // (digital zoom): Wide (86°) = 1.00x, Medium (78°) = 1.25x, Narrow (65°) = 1.50x.
+        // (digital zoom): Wide (86°) = 1.00x, Medium = m_fovMedZoom, Narrow = m_fovNarrowZoom.
         float z = 1.0f;
-        if (fovType == 1) z = 1.25f;
-        else if (fovType == 2) z = 1.50f;
+        if (fovType == 1) z = m_fovMedZoom;
+        else if (fovType == 2) z = m_fovNarrowZoom;
         m_dev->cameraSetFovU(static_cast<Device::FovType>(fovType));
         const int rc = m_dev->cameraSetZoomAbsoluteR(z);
         qDebug("[bridge] Tiny3 setFov(%d) -> cameraSetZoomAbsoluteR(%.2f) rc=%d", fovType, z, rc);

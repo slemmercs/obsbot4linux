@@ -54,6 +54,8 @@ QJsonObject Settings::toJson(const AppSettings &s) {
     o["moveStepDeg"] = s.moveStepDeg;
     o["speedMode"] = s.speedMode;
     o["fovIndex"] = s.fovIndex;
+    o["fovMedZoom"] = s.fovMedZoom;
+    o["fovNarrowZoom"] = s.fovNarrowZoom;
     o["startupPreset"] = s.startupPreset;
     o["aiReturnPreset"] = s.aiReturnPreset;
     o["previewResIndex"] = s.previewResIndex;
@@ -107,6 +109,8 @@ AppSettings Settings::fromJson(const QJsonObject &o) {
     // Clamp indices that are used to subscript fixed-size tables (kFovLabels[3])
     // — a hand-edited or downgraded config must never index out of bounds (UB).
     s.fovIndex = std::clamp(o.value("fovIndex").toInt(s.fovIndex), 0, 2);
+    s.fovMedZoom = std::clamp(o.value("fovMedZoom").toDouble(s.fovMedZoom), 1.05, 1.50);
+    s.fovNarrowZoom = std::clamp(o.value("fovNarrowZoom").toDouble(s.fovNarrowZoom), 1.10, 2.00);
     s.startupPreset = std::clamp(o.value("startupPreset").toInt(s.startupPreset), 0, 3);
     s.aiReturnPreset = std::clamp(o.value("aiReturnPreset").toInt(s.aiReturnPreset), 0, 3);
     s.previewResIndex = std::clamp(o.value("previewResIndex").toInt(s.previewResIndex), 0, 3);

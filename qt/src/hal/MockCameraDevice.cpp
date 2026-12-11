@@ -147,11 +147,16 @@ int MockCameraDevice::getZoom(double &ratio) {
     return 0;
 }
 
+void MockCameraDevice::setFovZoomRatios(double med, double narrow) {
+    m_fovMedZoom = med;
+    m_fovNarrowZoom = narrow;
+}
+
 int MockCameraDevice::setFov(int fovType) {
     if (m_failNext) { m_failNext = false; return m_failRc; }
     m_fov = fovType;
-    if (fovType == 1) m_zoomRatio = 1.25;
-    else if (fovType == 2) m_zoomRatio = 1.50;
+    if (fovType == 1) m_zoomRatio = m_fovMedZoom;
+    else if (fovType == 2) m_zoomRatio = m_fovNarrowZoom;
     else if (fovType == 0) m_zoomRatio = 1.00;
     return 0;
 }

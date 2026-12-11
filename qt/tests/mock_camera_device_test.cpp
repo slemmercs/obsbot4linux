@@ -59,16 +59,25 @@ int main(int argc, char **argv) {
     CHECK(tiny3Lite.getZoom(zoom) == 0);
     CHECK(zoom == 1.75);
 
-    // FOV digital crop verification: Narrow=1.5x, Medium=1.25x, Wide=1.0x
+    // FOV digital crop verification: Narrow=1.25x, Medium=1.15x, Wide=1.0x
     CHECK(tiny3Lite.setFov(2) == 0);
     CHECK(tiny3Lite.getZoom(zoom) == 0);
-    CHECK(zoom == 1.50);
+    CHECK(zoom == 1.25);
     CHECK(tiny3Lite.setFov(1) == 0);
     CHECK(tiny3Lite.getZoom(zoom) == 0);
-    CHECK(zoom == 1.25);
+    CHECK(zoom == 1.15);
     CHECK(tiny3Lite.setFov(0) == 0);
     CHECK(tiny3Lite.getZoom(zoom) == 0);
     CHECK(zoom == 1.00);
+
+    // Custom FOV ratios configuration
+    tiny3Lite.setFovZoomRatios(1.10, 1.35);
+    CHECK(tiny3Lite.setFov(1) == 0);
+    CHECK(tiny3Lite.getZoom(zoom) == 0);
+    CHECK(zoom == 1.10);
+    CHECK(tiny3Lite.setFov(2) == 0);
+    CHECK(tiny3Lite.getZoom(zoom) == 0);
+    CHECK(zoom == 1.35);
 
     // 3b. AI, Voice & Exposure verification
     CHECK(tiny3Lite.setTrackSpeed(1) == 0);

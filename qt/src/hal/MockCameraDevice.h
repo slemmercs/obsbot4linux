@@ -45,6 +45,7 @@ public:
     int setZoom(double ratio) override;
     int getZoom(double &ratio) override;
     int setFov(int fovType) override;
+    void setFovZoomRatios(double med, double narrow) override;
 
     int setAiMode(AiTrackingMode mode, int subMode = 0) override;
     int getAiMode(int &mode, int &subMode) override;
@@ -104,6 +105,8 @@ private:
     double m_yawSpeed = 0.0;
     double m_zoomRatio = 1.0;
     int m_fov = 0;
+    double m_fovMedZoom = 1.15;
+    double m_fovNarrowZoom = 1.25;
     AiTrackingMode m_aiMode = AiTrackingMode::None;
     int m_aiSubMode = 0;
     TrackingFramingTarget m_framing = TrackingFramingTarget::FullBody;

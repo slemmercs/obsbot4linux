@@ -39,6 +39,7 @@ public slots:
     void cmdNudge(int dir, double stepDeg, double speed);
     void cmdZoom(double delta, bool absolute, double absVal, const QString &action);
     void cmdSetFov(int fovType, const QString &label);
+    void cmdConfigureFovZooms(double med, double narrow);
     // AiWorkModeType (Human=2, PortraitTrack=14 — Tiny3-specific "face track" —
     // or None=0). subMode/from is always 0 here: the SDK's sub_mode_or_from
     // parameter of cameraSetAiModeU is documented "for tiny2" for the AiSubModeType
@@ -181,6 +182,8 @@ private:
     bool m_devChangedRegistered = false;
     std::atomic<bool> m_shuttingDown{false};
     bool m_quiet = false;   // gesture diagnostic: drop status pushes while true
+    double m_fovMedZoom = 1.15;
+    double m_fovNarrowZoom = 1.25;
 
     // Gesture-friendly status cadence (see setGestureFriendly).
     bool m_gestureFriendly = false;

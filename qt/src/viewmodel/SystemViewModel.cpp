@@ -38,6 +38,7 @@ void SystemViewModel::loadSettings(const AppSettings &s) {
     emit autoSleepIndexChanged();
     emit micSleepIndexChanged();
     emit gestureLowTrafficChanged();
+    emit fovZoomsChanged();
     emit ledChanged();
     emit audioModeChanged();
 }
@@ -48,6 +49,8 @@ void SystemViewModel::persist() {
     s.autoSleepIdx = m_settings.autoSleepIdx;
     s.micSleepIdx = m_settings.micSleepIdx;
     s.gestureLowTraffic = m_settings.gestureLowTraffic;
+    s.fovMedZoom = m_settings.fovMedZoom;
+    s.fovNarrowZoom = m_settings.fovNarrowZoom;
     s.ledEnabled = m_settings.ledEnabled;
     s.ledBrightness = m_settings.ledBrightness;
     s.audioMode = m_settings.audioMode;
@@ -156,6 +159,34 @@ void SystemViewModel::setGestureLowTraffic(bool on) {
     }
 }
 
+void SystemViewModel::setFovMedZoom(double val) {
+    val = std::clamp(val, 1.05, 1.50);
+    if (std::abs(m_settings.fovMedZoom - val) > 0.001) {
+        m_settings.fovMedZoom = val;
+        persist();
+        emit fovZoomsChanged();
+        if (m_worker) {
+            QMetaObject::invokeMethod(m_worker, "cmdConfigureFovZooms", Qt::QueuedConnection,
+                                      Q_ARG(double, m_settings.fovMedZoom),
+                                      Q_ARG(double, m_settings.fovNarrowZoom));
+        }
+    }
+}
+
+void SystemViewModel::setFovNarrowZoom(double val) {
+    val = std::clamp(val, 1.10, 2.00);
+    if (std::abs(m_settings.fovNarrowZoom - val) > 0.001) {
+        m_settings.fovNarrowZoom = val;
+        persist();
+        emit fovZoomsChanged();
+        if (m_worker) {
+            QMetaObject::invokeMethod(m_worker, "cmdConfigureFovZooms", Qt::QueuedConnection,
+                                      Q_ARG(double, m_settings.fovMedZoom),
+                                      Q_ARG(double, m_settings.fovNarrowZoom));
+        }
+    }
+}
+
 QString SystemViewModel::appVersion() const {
 #ifdef APP_VERSION
     return QStringLiteral(APP_VERSION);
@@ -238,8 +269,12 @@ void SystemViewModel::resetToDefaults() {
     emit autoSleepIndexChanged();
     emit micSleepIndexChanged();
     emit gestureLowTrafficChanged();
+    emit fovZoomsChanged();
     emit defaultsReset();
     if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdConfigureFovZooms", Qt::QueuedConnection,
+                                  Q_ARG(double, m_settings.fovMedZoom),
+                                  Q_ARG(double, m_settings.fovNarrowZoom));
         QMetaObject::invokeMethod(m_worker, "cmdResetToDefaults", Qt::QueuedConnection);
     }
 }

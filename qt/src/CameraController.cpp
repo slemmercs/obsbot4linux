@@ -118,6 +118,14 @@ CameraController::CameraController(QObject *parent) : QObject(parent) {
             persist();
         }
     });
+    connect(m_systemVM, &Obsbot::SystemViewModel::fovZoomsChanged, this, [this]() {
+        if (std::abs(m_settings.fovMedZoom - m_systemVM->fovMedZoom()) > 0.001 ||
+            std::abs(m_settings.fovNarrowZoom - m_systemVM->fovNarrowZoom()) > 0.001) {
+            m_settings.fovMedZoom = m_systemVM->fovMedZoom();
+            m_settings.fovNarrowZoom = m_systemVM->fovNarrowZoom();
+            persist();
+        }
+    });
     connect(m_trackingVM, &Obsbot::TrackingViewModel::gestureControlChanged, this, [this]() {
         bool changed = false;
         if (m_settings.gesture != m_trackingVM->gestureControl()) {
@@ -254,6 +262,11 @@ void CameraController::attachPreviewEngine(PreviewEngine *engine) {
 void CameraController::onConnectionResolved(bool found, const QString &product, const QString &sn,
                                           const QString &fw, const QString &mode, int enumId) {
     Q_UNUSED(mode);
+    if (found) {
+        QMetaObject::invokeMethod(m_worker, "cmdConfigureFovZooms", Qt::QueuedConnection,
+                                  Q_ARG(double, m_settings.fovMedZoom),
+                                  Q_ARG(double, m_settings.fovNarrowZoom));
+    }
     if (found && m_settings.startupPreset <= 0 && m_settings.fovIndex >= 0) {
         QMetaObject::invokeMethod(m_worker, "cmdSetFov", Qt::QueuedConnection,
                                   Q_ARG(int, m_settings.fovIndex),
