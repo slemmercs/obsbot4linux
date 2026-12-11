@@ -613,6 +613,18 @@ void CameraWorker::cmdNudge(int dir, double stepDeg, double speed) {
                  QStringLiteral("%1: pitch %2→%3, yaw %4→%5  rc=%6")
                      .arg(a).arg(pitch, 0, 'f', 1).arg(np, 0, 'f', 1)
                      .arg(yaw, 0, 'f', 1).arg(ny, 0, 'f', 1).arg(rc2));
+
+    const int nudgeSettleMs = std::clamp(static_cast<int>((step / spd) * 1000.0f + 150.0f), 200, 1000);
+    const uint64_t currentGen = m_lifecycleGen;
+    QTimer::singleShot(nudgeSettleMs, this, [this, currentGen]() {
+        if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+            return;
+        }
+        if (!m_velocityActive && !m_aiTracking) {
+            m_cameraDevice->gimbalStop();
+        }
+    });
+
     statusPulse();
 }
 
@@ -654,9 +666,14 @@ void CameraWorker::cmdZoom(double delta, bool absolute, double absVal, const QSt
 void CameraWorker::cmdSetFov(int fovType, const QString &label) {
     const QString a = QStringLiteral("fov");
     if (!requireDevice(a)) return;
-    emit logLine("cmd", QStringLiteral("→ fov %1").arg(label));
+    emit logLine("cmd", QStringLiteral("→ fov %1 (%2)").arg(label).arg(fovType));
     const int rc = m_cameraDevice->setFov(fovType);
     const bool ok = (rc == 0);
+    if (ok && fovType >= 0 && fovType <= 2) {
+        m_latestTelemetry.fov = fovType;
+        m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
+        Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
+    }
     emit commandResult(a, ok, rc, label);
     emit logLine(ok ? "ok" : "warn", QStringLiteral("fov %1  rc=%2").arg(label).arg(rc));
     statusPulse();
@@ -1090,14 +1107,20 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
     const float np = clampf(static_cast<float>(pitch), kPitchMin, kPitchMax);
     const float ny = clampf(static_cast<float>(yaw), kYawMin, kYawMax);
     const int rc = m_cameraDevice->gimbalPtzCtrl(0.0, np, ny, 0.0, speed, speed);
-    if (fov >= 0 && fov <= 2)
-        m_cameraDevice->setFov(fov);
+    if (fov >= 0 && fov <= 2) {
+        const int rcFov = m_cameraDevice->setFov(fov);
+        emit logLine(rcFov == 0 ? "ok" : "warn", QStringLiteral("preset %1: set FOV %2 rc=%3").arg(idx + 1).arg(fov).arg(rcFov));
+        // Give UVC XU FOV pipeline brief settle time before Remo zoom command to avoid ISP race
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
     const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
-    m_cameraDevice->setZoom(tz);
+    const int rcZoom = m_cameraDevice->setZoom(tz);
+    emit logLine(rcZoom == 0 ? "ok" : "warn", QStringLiteral("preset %1: set zoom %2x rc=%3").arg(idx + 1).arg(tz, 0, 'f', 2).arg(rcZoom));
     refreshZoom();
 
     // If preset requested AI tracking, engage it after PTZ move finishes and settles.
-    // If preset did not request AI tracking, AI was already disengaged above before the move.
+    // If preset did not request AI tracking, actively brake/hold the gimbal once settled
+    // to prevent gravity drift on the pitch axis.
     if (aiTrack) {
         const uint64_t currentGen = m_lifecycleGen;
         QTimer::singleShot(settleMs, this, [this, currentGen, idx, framing]() {
@@ -1115,6 +1138,19 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
             emit logLine(rcAi == 0 ? "ok" : "warn",
                          QStringLiteral("preset %1: AI tracking engaged (framing %2) rc=%3")
                              .arg(idx + 1).arg(framing).arg(rcAi));
+        });
+    } else {
+        const uint64_t currentGen = m_lifecycleGen;
+        QTimer::singleShot(settleMs, this, [this, currentGen, idx]() {
+            if (m_lifecycleGen != currentGen || m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
+                return;
+            }
+            if (!m_velocityActive && !m_aiTracking) {
+                const int rcStop = m_cameraDevice->gimbalStop();
+                emit logLine(rcStop == 0 ? "ok" : "warn",
+                             QStringLiteral("preset %1: slew settled, gimbal locked rc=%2")
+                                 .arg(idx + 1).arg(rcStop));
+            }
         });
     }
 

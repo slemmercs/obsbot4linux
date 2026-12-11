@@ -265,7 +265,9 @@ int ObsbotSdkBridge::getGimbalAttitude(GimbalAttitude &att) {
 
 int ObsbotSdkBridge::setZoom(double ratio) {
     if (!m_dev) return -1;
-    return m_dev->cameraSetZoomAbsoluteR(static_cast<float>(ratio));
+    const int rc = m_dev->cameraSetZoomAbsoluteR(static_cast<float>(ratio));
+    qDebug("[bridge] cameraSetZoomAbsoluteR(%.2f) -> rc=%d", ratio, rc);
+    return rc;
 }
 
 int ObsbotSdkBridge::getZoom(double &ratio) {
@@ -280,7 +282,9 @@ int ObsbotSdkBridge::getZoom(double &ratio) {
 
 int ObsbotSdkBridge::setFov(int fovType) {
     if (!m_dev) return -1;
-    return m_dev->cameraSetFovU(static_cast<Device::FovType>(fovType));
+    const int rc = m_dev->cameraSetFovU(static_cast<Device::FovType>(fovType));
+    qDebug("[bridge] cameraSetFovU(fovType=%d) -> rc=%d", fovType, rc);
+    return rc;
 }
 
 int ObsbotSdkBridge::setAiMode(AiTrackingMode mode, int subMode) {

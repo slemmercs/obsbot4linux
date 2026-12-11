@@ -63,6 +63,11 @@ int main(int argc, char **argv) {
     // 2b. Sync from hardware presets into empty slots
     CHECK(!service2.isSet(1));
     std::array<CameraPreset, 3> hwPresets{};
+    hwPresets[0].set = true;
+    hwPresets[0].pitchDeg = 99.0;
+    hwPresets[0].yawDeg = 88.0;
+    hwPresets[0].aiTrack = false;
+    hwPresets[0].framing = 0;
     hwPresets[1].set = true;
     hwPresets[1].pitchDeg = 5.0;
     hwPresets[1].yawDeg = -10.0;
@@ -79,6 +84,13 @@ int main(int argc, char **argv) {
     CHECK(p1Hw.aiTrack == true);
     CHECK(p1Hw.framing == 1);
     CHECK(p1Hw.name == QStringLiteral("HW Preset 2"));
+
+    // Existing slot 0 must not be clobbered by hardware sync
+    auto p0Kept = service2.getPreset(0);
+    CHECK(p0Kept.pitchDeg == 10.5);
+    CHECK(p0Kept.yawDeg == -20.0);
+    CHECK(p0Kept.aiTrack == true);
+    CHECK(p0Kept.framing == 2);
 
     // 2c. Negative fov clamping on save
     service2.savePreset(2, 0.0, 0.0, 1.0, -1, QStringLiteral("InvalidFov"));

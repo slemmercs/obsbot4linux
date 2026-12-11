@@ -86,17 +86,6 @@ void PresetService::syncFromHardware(const std::array<CameraPreset, 3> &hwPreset
         if (!presets[i].set && hwPresets[i].set) {
             presets[i] = hwPresets[i];
             changed = true;
-        } else if (presets[i].set && hwPresets[i].set) {
-            // Update PTZ, zoom, AI tracking & framing from hardware flash, preserving local name & FOV
-            presets[i].pitchDeg = hwPresets[i].pitchDeg;
-            presets[i].yawDeg = hwPresets[i].yawDeg;
-            presets[i].zoomRatio = hwPresets[i].zoomRatio;
-            presets[i].aiTrack = hwPresets[i].aiTrack;
-            presets[i].framing = hwPresets[i].framing;
-            if (presets[i].name.isEmpty() && !hwPresets[i].name.isEmpty()) {
-                presets[i].name = hwPresets[i].name;
-            }
-            changed = true;
         }
     }
     if (changed) {

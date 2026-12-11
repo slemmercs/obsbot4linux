@@ -82,6 +82,7 @@ struct DeviceTelemetry {
     RunStatus runState = RunStatus::Unknown;
     int rawAiMode = -1;
     int rawAiSubMode = -1;
+    int fov = -1; // 0=Wide (86°), 1=Med (78°), 2=Narrow (65°), -1=Unpopulated
     double panDeg = 0.0;
     double tiltDeg = 0.0;
     double zoomRatio = 1.0;
