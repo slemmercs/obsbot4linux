@@ -18,6 +18,8 @@
 #include <chrono>
 #include <cstring>
 #include <iostream>
+#include <mutex>
+#include <condition_variable>
 #include <string>
 #include <thread>
 #include <vector>
@@ -37,6 +39,8 @@ struct Options {
     bool center = false;   // reset gimbal to zero position (safe, no loops)
     bool gesture_probe = false; // probe gesture state and test setters
     int gesture_listen = 0;     // listen for gesture events for N seconds
+    int fov_val = -1;
+    float zoom_val = -1.0f;
     bool enable_mdns = false;
     int wait_ms = kDefaultWaitMs;
     std::string sn;        // optional: target a specific device by SN
@@ -112,6 +116,20 @@ bool parseArgs(int argc, char **argv, Options &opt, int &exit_code) {
             opt.sleep = true;
         } else if (a == "--center") {
             opt.center = true;
+        } else if (a == "--fov") {
+            if (i + 1 >= argc) {
+                std::cerr << "error: --fov requires 0, 1, or 2\n";
+                exit_code = 2;
+                return false;
+            }
+            opt.fov_val = std::atoi(argv[++i]);
+        } else if (a == "--zoom") {
+            if (i + 1 >= argc) {
+                std::cerr << "error: --zoom requires a float (e.g. 1.0 - 2.0)\n";
+                exit_code = 2;
+                return false;
+            }
+            opt.zoom_val = std::atof(argv[++i]);
         } else if (a == "--gesture-probe") {
             opt.gesture_probe = true;
         } else if (a == "--gesture-listen") {
@@ -211,9 +229,8 @@ int main(int argc, char **argv) {
     devices.setEnableMdnsScan(opt.enable_mdns);
 
     std::cout << "Waiting " << opt.wait_ms << " ms for USB discovery"
-              << (opt.enable_mdns ? " (mDNS enabled)" : "") << " ...\n";
+              << (opt.enable_mdns ? " (mDNS enabled)" : "") << " ...\n" << std::flush;
     std::this_thread::sleep_for(std::chrono::milliseconds(opt.wait_ms));
-
     std::list<std::shared_ptr<Device>> dev_list = devices.getDevList();
 
     if (dev_list.empty()) {
@@ -252,10 +269,22 @@ int main(int argc, char **argv) {
         target = dev_list.front();
     }
 
-    const bool want_command = opt.status || opt.wake || opt.sleep || opt.center || opt.gesture_probe || (opt.gesture_listen > 0);
+    const bool want_command = opt.status || opt.wake || opt.sleep || opt.center || opt.gesture_probe || (opt.gesture_listen > 0) || (opt.fov_val >= 0) || (opt.zoom_val >= 0.0f);
     if (want_command) {
         std::cout << "\nActing on device: " << target->devName()
                   << " (SN " << target->devSn() << ")\n";
+    }
+
+    if (opt.fov_val >= 0) {
+        std::cout << "Calling cameraSetFovU(" << opt.fov_val << ") ...\n";
+        int32_t rc = target->cameraSetFovU(static_cast<Device::FovType>(opt.fov_val));
+        std::cout << "cameraSetFovU(" << opt.fov_val << ") -> rc=" << rc << "\n";
+    }
+
+    if (opt.zoom_val >= 0.0f) {
+        std::cout << "Calling cameraSetZoomAbsoluteR(" << opt.zoom_val << ") ...\n";
+        int32_t rc = target->cameraSetZoomAbsoluteR(opt.zoom_val);
+        std::cout << "cameraSetZoomAbsoluteR(" << opt.zoom_val << ") -> rc=" << rc << "\n";
     }
 
     if (opt.status) {

@@ -699,6 +699,12 @@ void CameraWorker::cmdSetFov(int fovType, const QString &label) {
     const bool ok = (rc == 0);
     if (ok && fovType >= 0 && fovType <= 2) {
         m_latestTelemetry.fov = fovType;
+        double z = 1.0;
+        if (m_cameraDevice->getZoom(z) == 0) {
+            m_latestTelemetry.zoomRatio = z;
+            m_latestTelemetry.zoomValid = true;
+            emit zoomUpdate(z, true);
+        }
         m_latestTelemetry.timestamp = std::chrono::steady_clock::now();
         Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
     }
@@ -1149,7 +1155,10 @@ void CameraWorker::cmdPresetGo(int idx, double pitch, double yaw, double zoom, i
         // Give UVC XU FOV pipeline brief settle time before Remo zoom command to avoid ISP race
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-    const float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
+    float tz = clampf(static_cast<float>(zoom), 1.0f, 2.0f);
+    // If preset saved a specific FOV crop, ensure zoom ratio doesn't reset it back to wide
+    if (fov == 1 && tz < 1.25f) tz = 1.25f;
+    else if (fov == 2 && tz < 1.50f) tz = 1.50f;
     const int rcZoom = m_cameraDevice->setZoom(tz);
     emit logLine(rcZoom == 0 ? "ok" : "warn", QStringLiteral("preset %1: set zoom %2x rc=%3").arg(idx + 1).arg(tz, 0, 'f', 2).arg(rcZoom));
     refreshZoom();
