@@ -979,7 +979,7 @@ void CameraWorker::cmdReadImageParams() {
     Obsbot::EventBus::instance().telemetryReceived(m_latestTelemetry);
 }
 
-void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing) {
+void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing, const QString &presetName) {
     const QString a = QStringLiteral("preset %1 save").arg(idx + 1);
     if (!requireDevice(a)) return;
     if (m_lifecycle != Obsbot::DeviceLifecycle::Ready) {
@@ -1001,8 +1001,8 @@ void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int f
     m_cameraDevice->getZoom(z);   // best-effort; falls back to 1.0
 
     // Try saving to hardware on-device memory as well
-    const QString presetName = QStringLiteral("Preset %1").arg(idx + 1);
-    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, att.pitchDeg, att.yawDeg, z, presetName, aiTrack, framing);
+    const QString cleanName = presetName.trimmed().isEmpty() ? QStringLiteral("Preset %1").arg(idx + 1) : presetName.trimmed();
+    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, att.pitchDeg, att.yawDeg, z, cleanName, aiTrack, framing);
     if (hwRc == 0) {
         emit logLine("ok", QStringLiteral("preset %1: saved to camera hardware memory").arg(idx + 1));
     } else {
@@ -1013,6 +1013,40 @@ void CameraWorker::cmdPresetCapture(int idx, int currentFov, bool aiTrack, int f
     emit commandResult(a, true, 0, QStringLiteral("captured pitch %1, yaw %2, %3x")
                                        .arg(att.pitchDeg, 0, 'f', 1).arg(att.yawDeg, 0, 'f', 1).arg(z, 0, 'f', 2));
     emit logLine("ok", a + QStringLiteral(": captured"));
+}
+
+void CameraWorker::cmdPresetRename(int idx, const QString &name) {
+    if (idx < 0 || idx >= 3) return;
+    const QString a = QStringLiteral("preset %1 rename").arg(idx + 1);
+    if (!requireDevice(a)) return;
+    const QString cleanName = name.trimmed().isEmpty() ? QStringLiteral("Preset %1").arg(idx + 1) : name.trimmed();
+    emit logLine("cmd", QStringLiteral("→ %1 '%2'").arg(a, cleanName));
+
+    std::array<Obsbot::CameraPreset, 3> hwPresets{};
+    double pitch = 0.0, yaw = 0.0, zoom = 1.0;
+    bool aiTrack = false;
+    int framing = 0;
+    if (m_cameraDevice->getHardwarePresets(hwPresets) == 0 && hwPresets[idx].set) {
+        pitch = hwPresets[idx].pitchDeg;
+        yaw = hwPresets[idx].yawDeg;
+        zoom = hwPresets[idx].zoomRatio;
+        aiTrack = hwPresets[idx].aiTrack;
+        framing = hwPresets[idx].framing;
+    } else {
+        Obsbot::GimbalAttitude att{};
+        if (m_cameraDevice->getGimbalAttitude(att) == 0) {
+            pitch = att.pitchDeg;
+            yaw = att.yawDeg;
+        }
+        m_cameraDevice->getZoom(zoom);
+    }
+
+    const int hwRc = m_cameraDevice->saveHardwarePreset(idx, pitch, yaw, zoom, cleanName, aiTrack, framing);
+    if (hwRc == 0) {
+        emit logLine("ok", QStringLiteral("preset %1: renamed on hardware to '%2'").arg(idx + 1).arg(cleanName));
+    } else {
+        emit logLine("sys", QStringLiteral("preset %1: hardware rename rc=%2").arg(idx + 1).arg(hwRc));
+    }
 }
 
 void CameraWorker::cmdPresetClear(int idx) {

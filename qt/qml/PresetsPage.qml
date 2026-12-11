@@ -55,19 +55,51 @@ Item {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        TextField {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: modelData.name
-                            enabled: modelData.set
-                            color: Theme.fg
-                            font.family: Theme.mono; font.pixelSize: 13
-                            background: Rectangle { color: "transparent" }
-                            onEditingFinished: cam.presetVM.rename(modelData.index, text)
+                            spacing: 4
+                            TextField {
+                                id: nameField
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                enabled: modelData.set
+                                color: modelData.set ? Theme.fg : Theme.dimmer
+                                font.family: Theme.mono
+                                font.pixelSize: 13
+                                font.bold: modelData.set
+                                selectByMouse: true
+                                placeholderText: modelData.set ? "Name preset..." : ("Preset " + (modelData.index + 1) + " (Empty)")
+                                placeholderTextColor: Theme.dimmer
+                                leftPadding: 6
+                                rightPadding: 6
+                                topPadding: 4
+                                bottomPadding: 4
+                                background: Rectangle {
+                                    radius: Theme.rChip
+                                    color: nameField.activeFocus ? Theme.panelHot : (nameField.hovered && modelData.set ? Theme.panel : "transparent")
+                                    border.width: 1
+                                    border.color: nameField.activeFocus ? Theme.accentRing : (nameField.hovered && modelData.set ? Theme.borderHover : "transparent")
+                                }
+                                onAccepted: {
+                                    focus = false
+                                    cam.presetVM.rename(modelData.index, text)
+                                }
+                                onEditingFinished: cam.presetVM.rename(modelData.index, text)
+                            }
+                            Text {
+                                visible: modelData.set && (nameField.hovered || nameField.activeFocus)
+                                text: "✎"
+                                color: nameField.activeFocus ? Theme.accent : Theme.dimmer
+                                font.pixelSize: 12
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                         }
                         Text {
+                            Layout.leftMargin: 6
                             text: modelData.summary
                             color: Theme.dimmer
-                            font.family: Theme.mono; font.pixelSize: 11
+                            font.family: Theme.mono
+                            font.pixelSize: 11
                         }
                     }
 

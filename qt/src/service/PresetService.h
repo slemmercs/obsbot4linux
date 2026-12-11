@@ -44,6 +44,7 @@ public:
 
 signals:
     void presetChanged(int index, const Obsbot::CameraPreset &preset);
+    void presetRenamed(int index, const QString &name);
     void presetsLoaded();
 
 private:

@@ -70,7 +70,8 @@ public slots:
     void cmdSetVoiceControlState(int cmd, int state);
     void cmdSetVoiceControlLanguage(int lang);         // 0=Chinese, 1=English
     void cmdReadImageParams();                         // read current image params on connect
-    void cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing);
+    void cmdPresetCapture(int idx, int currentFov, bool aiTrack, int framing, const QString &presetName = QString());
+    void cmdPresetRename(int idx, const QString &name);
     void cmdPresetClear(int idx);
     void cmdPresetGo(int idx, double pitch, double yaw, double zoom, int fov, bool aiTrack, int framing, double speed);
     void cmdResetToDefaults();

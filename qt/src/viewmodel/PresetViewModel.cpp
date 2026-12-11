@@ -169,11 +169,14 @@ void PresetViewModel::save(int index) {
         const int fov = m_fovProvider ? m_fovProvider() : 0;
         const bool aiTrack = m_aiTrackingProvider ? m_aiTrackingProvider() : false;
         const int framing = m_framingProvider ? m_framingProvider() : 0;
+        const auto existing = m_presets ? m_presets->getPreset(index) : CameraPreset{};
+        const QString name = existing.name.isEmpty() ? QStringLiteral("Preset %1").arg(index + 1) : existing.name;
         QMetaObject::invokeMethod(m_worker, "cmdPresetCapture", Qt::QueuedConnection,
                                   Q_ARG(int, index),
                                   Q_ARG(int, fov),
                                   Q_ARG(bool, aiTrack),
-                                  Q_ARG(int, framing));
+                                  Q_ARG(int, framing),
+                                  Q_ARG(QString, name));
     }
 }
 
@@ -222,9 +225,16 @@ void PresetViewModel::clear(int index) {
 }
 
 void PresetViewModel::rename(int index, const QString &name) {
+    if (index < 0 || index >= 3) return;
+    const QString clean = name.trimmed().isEmpty() ? QStringLiteral("Preset %1").arg(index + 1) : name.trimmed();
     if (m_presets) {
-        m_presets->renamePreset(index, name);
+        m_presets->renamePreset(index, clean);
         emit presetsChanged();
+    }
+    if (m_worker) {
+        QMetaObject::invokeMethod(m_worker, "cmdPresetRename", Qt::QueuedConnection,
+                                  Q_ARG(int, index),
+                                  Q_ARG(QString, clean));
     }
 }
 

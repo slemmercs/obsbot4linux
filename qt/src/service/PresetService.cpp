@@ -109,9 +109,12 @@ void PresetService::syncFromHardware(const std::array<CameraPreset, 3> &hwPreset
 void PresetService::renamePreset(int index, const QString &name) {
     if (index < 0 || index >= 3) return;
     auto &arr = m_presetsByDevice[m_deviceKey];
-    arr[index].name = name;
+    const QString trimmed = name.trimmed();
+    const QString finalName = trimmed.isEmpty() ? QStringLiteral("Preset %1").arg(index + 1) : trimmed;
+    arr[index].name = finalName;
 
     saveForCurrentDevice();
+    emit presetRenamed(index, finalName);
     emit presetChanged(index, arr[index]);
 }
 

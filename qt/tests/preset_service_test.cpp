@@ -87,9 +87,26 @@ int main(int argc, char **argv) {
     // 3. Rename and hasPresets
     CHECK(service.hasPresets());
     CHECK(!service.hasPresets(QStringLiteral("NonExistentCamera")));
-    service.renamePreset(0, QStringLiteral("Desk Renamed"));
+
+    int renamedIdx = -1;
+    QString renamedName;
+    QObject::connect(&service, &PresetService::presetRenamed,
+                     [&](int idx, const QString &name) {
+        renamedIdx = idx;
+        renamedName = name;
+    });
+
+    service.renamePreset(0, QStringLiteral("  Desk Renamed  "));
+    CHECK(renamedIdx == 0);
+    CHECK(renamedName == QStringLiteral("Desk Renamed"));
     auto pRenamed = service.getPreset(0);
     CHECK(pRenamed.name == QStringLiteral("Desk Renamed"));
+
+    // Empty/whitespace-only rename falls back to default "Preset 1"
+    service.renamePreset(0, QStringLiteral("   "));
+    CHECK(renamedIdx == 0);
+    CHECK(renamedName == QStringLiteral("Preset 1"));
+    CHECK(service.getPreset(0).name == QStringLiteral("Preset 1"));
 
     // 4. Post-wake delay timing logic
     auto simTime = std::chrono::steady_clock::time_point{5000s};
